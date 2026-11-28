@@ -305,6 +305,8 @@ for runtime in "${runtimes[@]}"; do
     "$CLAUDE_BIN" plugin marketplace add "$PSTACK_REPOSITORY" --scope user
     "$CLAUDE_BIN" plugin marketplace update pstack-claude
     claude_plugin pstack "$PSTACK_PLUGIN"
+    # tsk ships the skills that let Claude work its task board.
+    if command -v tsk >/dev/null 2>&1; then tsk setup claude; fi
   fi
 done
 # Skill links whose target was removed only add errors to the skill list.
