@@ -16,3 +16,5 @@ ignore
 # Native peerpad credentials and their atomic-write temporary files
 .*.flash-share
 .*.flash-share.*
+/herdr-plugins-linux-x86_64.tar.gz*
+/claude-skills-offline.tar.gz*

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Offline setup shipped inside claude-skills-offline.tar.gz as setup.sh.
+# Copies the bundled Claude Code skills (plugin skills included) into ${CLAUDE_CONFIG_DIR:-~/.claude}/skills and the
+# bundled agents (GSD and plugin agents) into agents, and installs gsd-core, GSD's helper files and CLAUDE.md there,
+# backing up existing gsd-core and CLAUDE.md. Other same-named files are replaced; nothing else is touched.
+# No network use.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+skills=$dir/skills
+mkdir -p "$skills"
+count=0
+for skill in "$here"/skills/*; do
+  [ -e "$skill" ] || continue
+  rm -rf "${skills:?}/$(basename "$skill")"
+  cp -R "$skill" "$skills/"
+  count=$((count + 1))
+done
+echo "Installed $count skills into $skills"
+stamp=$(date +%Y%m%d%H%M%S)
+if [ -e "$dir/gsd-core" ]; then
+  mv "$dir/gsd-core" "$dir/gsd-core.bak-$stamp"
+  echo "Moved $dir/gsd-core -> $dir/gsd-core.bak-$stamp"
+fi
+cp -R "$here/gsd-core" "$dir/gsd-core"
+# GSD's hook and script helpers and its install records; the hooks stay unregistered.
+cp -R "$here/hooks" "$here/scripts" "$here/gsd-file-manifest.json" "$here/gsd-install-state.json" "$dir/"
+echo "Installed $dir/gsd-core and GSD's hooks, scripts and install records"
+mkdir -p "$dir/agents"
+cp "$here"/agents/*.md "$dir/agents/"
+echo "Installed $(ls "$here"/agents | wc -l | tr -d ' ') agents into $dir/agents"
+if [ -f "$dir/CLAUDE.md" ]; then
+  backup="$dir/CLAUDE.md.bak-$stamp"
+  cp "$dir/CLAUDE.md" "$backup"
+  echo "Backed up $dir/CLAUDE.md -> $backup"
+fi
+cp "$here/CLAUDE.md" "$dir/CLAUDE.md"
+echo "Installed $dir/CLAUDE.md. Restart Claude Code to load the changes."

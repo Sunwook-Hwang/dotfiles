@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Build herdr-plugins-linux-x86_64.tar.gz for machines without internet access:
+# the plugins in source/herdr_plugins.sh with their Linux x86_64 binaries and setup.sh.
+# Optionally upload it to a GitHub release of this repository.
+set -euo pipefail
+
+usage() { echo "Usage: ${0##*/} [--upload <release-tag>]"; }
+upload_tag=""
+case "${1:-}" in
+"") ;;
+--upload)
+  [[ -n "${2:-}" ]] || { usage >&2; exit 1; }
+  upload_tag=$2
+  ;;
+-h | --help) usage; exit 0 ;;
+*) usage >&2; exit 1 ;;
+esac
+
+CURDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$CURDIR/source/herdr_plugins.sh"
+name=herdr-plugins-linux-x86_64
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+root="$work/$name"
+mkdir -p "$root/plugins" "$root/bin"
+
+# Download a release archive, check it against the published SHA-256 and unpack it into $3.
+fetch_release() {
+  local url=$1 sum_url=$2 out=$3 expected actual
+  curl -fsSL "$url" -o "$work/archive.tar.gz"
+  expected=$(curl -fsSL "$sum_url" | awk '{print $1}')
+  actual=$(shasum -a 256 "$work/archive.tar.gz" | awk '{print $1}')
+  [[ "$expected" == "$actual" ]] || { echo "Checksum mismatch: $url" >&2; exit 1; }
+  mkdir -p "$out"
+  tar -xzf "$work/archive.tar.gz" -C "$out"
+}
+
+manifest_version() { grep -m1 '^version' "$1/herdr-plugin.toml" | sed -E 's/.*"([^"]+)".*/\1/'; }
+
+for entry in "${HERDR_PLUGINS[@]}"; do
+  read -r id repo ref <<<"$entry"
+  dir="$root/plugins/$id"
+  git clone --quiet "https://github.com/$repo.git" "$dir"
+  [[ -z "$ref" ]] || git -C "$dir" checkout --quiet "$ref"
+  echo "$id $repo $(git -C "$dir" rev-parse HEAD)" >>"$root/MANIFEST"
+  rm -rf "$dir/.git"
+  version=$(manifest_version "$dir")
+  case "$id" in
+  persiyanov.reviewr)
+    base="https://github.com/$repo/releases/download/v$version/herdr-reviewr-x86_64-unknown-linux-musl"
+    fetch_release "$base.tar.gz" "$base.sha256" "$work/reviewr"
+    mkdir -p "$dir/bin"
+    install -m 0755 "$work/reviewr/herdr-reviewr" "$dir/bin/herdr-reviewr"
+    ;;
+  proqi)
+    base="https://github.com/$repo/releases/download/v$version/proqi-x86_64-unknown-linux-musl.tar.gz"
+    fetch_release "$base" "$base.sha256" "$work/proqi"
+    install -m 0755 "$(find "$work/proqi" -type f -name proqi | head -n 1)" "$root/bin/proqi"
+    ;;
+  esac
+done
+
+install -m 0755 "$CURDIR/source/herdr_offline_setup.sh" "$root/setup.sh"
+tar -C "$work" -czf "$CURDIR/$name.tar.gz" "$name"
+(cd "$CURDIR" && shasum -a 256 "$name.tar.gz" >"$name.tar.gz.sha256")
+echo "Built $CURDIR/$name.tar.gz"
+cat "$root/MANIFEST"
+
+if [[ -n "$upload_tag" ]]; then
+  gh release upload "$upload_tag" "$CURDIR/$name.tar.gz" "$CURDIR/$name.tar.gz.sha256" --clobber
+  echo "Uploaded to release $upload_tag"
+fi

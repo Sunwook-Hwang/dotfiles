@@ -143,12 +143,7 @@ function warm_rvi {
 
 # Herdr has no declarative plugin list: install missing plugins, then update all.
 # `herdr plugin update` keeps the --ref recorded at install, so pinned plugins stay put.
-HERDR_PLUGINS=(
-  "persiyanov.reviewr persiyanov/herdr-reviewr"
-  "proqi oborchers/proqi"
-  # Temporary until Herdr ships pane layout cycling: herdrdev/herdr discussions #1359.
-  "herdr-layout-cycle amiramay/herdr-layout-cycle 39f95f30436893697f18e723d57ec2c44c506f62"
-)
+source "$CURDIR/source/herdr_plugins.sh"
 function install_herdr_plugins {
   command -v herdr >/dev/null 2>&1 || return 0
   local installed entry id repo ref
