@@ -58,7 +58,11 @@ install_guidance() {
   if [[ -e "$target" || -L "$target" ]]; then
     backup_setting "$runtime" "$target"
     staged=$(mktemp "$(dirname "$target")/.guidance.XXXXXX")
-    { cat "$backup/$runtime/${target##*/}" && printf '\n\n' && cat "$source"; } > "$staged" &&
+    # Keep the user's own text, which ends where an older copy of this guidance starts at its title line.
+    awk -v title="$(head -n 1 "$source")" '$0 == title { exit } /^[[:space:]]*$/ { blank = blank $0 "\n"; next }
+      { printf "%s%s\n", blank, $0; blank = "" }' "$backup/$runtime/${target##*/}" >"$staged" &&
+      if grep -q '[^[:space:]]' "$staged"; then printf '\n\n' >>"$staged"; else : >"$staged"; fi &&
+      cat "$source" >>"$staged" &&
       mv "$staged" "$target" || { rm -f "$staged"; return 1; }
   else
     ln -s "$source" "$target"
