@@ -372,20 +372,9 @@ function install_herdr_fallback {
   curl -fsSL https://herdr.dev/install.sh | sh
 }
 
-function install_tsk_fallback {
-  if command -v tsk >/dev/null 2>&1; then
-    return
-  fi
-
-  echo "Installing tsk..."
-  # Without a terminal the installer skips its Herdr and agent setup questions; install_dotfiles.sh does that part.
-  curl -fsSL https://gettsk.sh/install.sh | sh </dev/null
-}
-
 function fallback_package_setup {
   install_autojump_fallback || echo "Warning: autojump fallback install failed; continuing without autojump." >&2
   install_herdr_fallback || echo "Warning: Herdr install failed; continuing without Herdr." >&2
-  install_tsk_fallback || echo "Warning: tsk install failed; continuing without tsk." >&2
   install_lazygit_fallback || echo "Warning: lazygit fallback install failed; continuing without lazygit." >&2
 }
 

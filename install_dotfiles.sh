@@ -161,11 +161,4 @@ function install_herdr_plugins {
 }
 [[ "$TARGET" != "$HOME" ]] || install_herdr_plugins
 
-# tsk registers its own Herdr plugin; the config already binds its keys, so setup only links it.
-function install_tsk_herdr_plugin {
-  command -v tsk >/dev/null 2>&1 && command -v herdr >/dev/null 2>&1 || return 0
-  tsk setup herdr </dev/null || echo "Warning: tsk Herdr setup failed." >&2
-}
-[[ "$TARGET" != "$HOME" ]] || install_tsk_herdr_plugin
-
 echo "Done."

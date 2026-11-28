@@ -60,16 +60,3 @@ key = "prefix+i"
 type = "plugin_action"
 command = "proqi.toggle"
 description = "Toggle Proqi"
-
-[[keys.command]]
-key = "prefix+t"
-type = "plugin_action"
-command = "herdr-tsk.open-board"
-description = "Open the tsk board"
-
-# tsk's default prefix+a is reload_config here.
-[[keys.command]]
-key = "prefix+shift+a"
-type = "plugin_action"
-command = "herdr-tsk.quick-capture"
-description = "Capture a tsk task"

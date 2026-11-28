@@ -118,7 +118,6 @@ function base_setup {
     neocmakelsp
     neovim
     ninja
-    smarzban/tap/tsk
     node
     pkg-config
     prettier
