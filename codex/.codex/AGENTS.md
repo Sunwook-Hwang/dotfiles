@@ -68,3 +68,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+## Superpowers
+
+At the start of every conversation, read the `using-superpowers` skill and use it to choose skills. The guidelines above take precedence over it; skip skill workflows for trivial tasks. Superpowers has no session-start hook here, so this line stands in for it.

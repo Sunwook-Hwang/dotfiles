@@ -217,18 +217,19 @@ installed_plugins() {
     }' "$1"
 }
 
-# Installs the Claude plugin $2 when no plugin named $1 exists; otherwise updates
-# each installed copy in place, which keeps its marketplace and enabled state.
+# Keeps exactly one Claude plugin named $1, the one with ID $2: installs or updates
+# it and uninstalls copies of $1 from other marketplaces, whose hooks would run twice.
 claude_plugin() {
   local ids id
   ids=$("$CLAUDE_BIN" plugin list --json | installed_plugins "$1")
-  if [[ -z "$ids" ]]; then
-    "$CLAUDE_BIN" plugin install "$2" --scope user
-    return
-  fi
   while read -r id; do
-    "$CLAUDE_BIN" plugin update "$id" --scope user
+    [[ -z "$id" || "$id" == "$2" ]] || "$CLAUDE_BIN" plugin uninstall "$id" --scope user
   done <<<"$ids"
+  if grep -qxF "$2" <<<"$ids"; then
+    "$CLAUDE_BIN" plugin update "$2" --scope user
+  else
+    "$CLAUDE_BIN" plugin install "$2" --scope user
+  fi
 }
 
 for runtime in "${runtimes[@]}"; do
@@ -301,6 +302,10 @@ for runtime in "${runtimes[@]}"; do
     "$CLAUDE_BIN" plugin marketplace update pstack-claude
     claude_plugin pstack "$PSTACK_PLUGIN"
   fi
+done
+# Skill links whose target was removed only add errors to the skill list.
+for dir in "$HOME/.agents/skills" "${CODEX_HOME:-$HOME/.codex}/skills" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"; do
+  if [[ -d "$dir" ]]; then find "$dir" -maxdepth 1 -type l ! -exec test -e {} \; -print -delete; fi
 done
 gsd_runtimes=("${runtimes[@]}")
 if "$install_antigravity"; then gsd_runtimes+=(antigravity); fi
