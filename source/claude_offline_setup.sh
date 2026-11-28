@@ -1,9 +1,9 @@
 #!/bin/sh
 # Offline setup shipped inside claude-skills-offline.tar.gz as setup.sh.
-# Copies the bundled Claude Code skills (plugin skills included) into ${CLAUDE_CONFIG_DIR:-~/.claude}/skills and the
-# bundled agents (GSD and plugin agents) into agents, and installs gsd-core, GSD's helper files and CLAUDE.md there,
-# backing up existing gsd-core and CLAUDE.md. Other same-named files are replaced; nothing else is touched.
-# No network use.
+# Copies the bundled skills and plugins into ${CLAUDE_CONFIG_DIR:-~/.claude}/skills (Claude Code loads each plugin
+# there as <plugin>@skills-dir, so /plugin:skill names and plugin hooks work as on an installed plugin), the GSD
+# agents into agents, and installs gsd-core, GSD's helper files and CLAUDE.md, backing up existing gsd-core and
+# CLAUDE.md. Other same-named files are replaced; settings.json and nothing else is touched. No network use.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,7 +17,7 @@ for skill in "$here"/skills/*; do
   cp -R "$skill" "$skills/"
   count=$((count + 1))
 done
-echo "Installed $count skills into $skills"
+echo "Installed $count skills and plugins into $skills"
 stamp=$(date +%Y%m%d%H%M%S)
 if [ -e "$dir/gsd-core" ]; then
   mv "$dir/gsd-core" "$dir/gsd-core.bak-$stamp"
