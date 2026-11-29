@@ -11,7 +11,9 @@ TUI shell and attaches to the terminal it prints.
 - a pane moved on one side moves on the other, and each tab's split layout follows;
 - workspace/space and tab names follow the side that renamed them last;
 - closing a pane in the TUI ends its terminal (closing it in the app ends the pane);
-- each terminal's agent status is reported on its TUI pane.
+- each terminal's agent status is reported on its TUI pane;
+- each machine added to the TUI (`herdr machine add`) is added to herdr-core too, so the
+  app shows its terminals; that machine's own herdr-sync keeps its TUI and terminals in step.
 Plugins are not synced: each side keeps its own. The app side is read and written
 through herdr-core's "herdr-app" document, so this works with the app closed.
 """
@@ -31,6 +33,8 @@ HERDR = shutil.which("herdr") or "herdr"  # absolute: `hc run` gets no PATH
 STATE_DIR = f"{HOME}/.local/state/herdr-sync"
 PIDFILE = f"{STATE_DIR}/watch.pid"
 MAPFILE = f"{STATE_DIR}/map.json"
+MACHINES = f"{STATE_DIR}/machines.json"  # ssh targets whose hc machine follows the TUI's
+MACHINES_S = 10  # how often to compare the TUI's machines with herdr-core's
 OFF_DIR = f"{STATE_DIR}/off"  # one file per TUI terminal whose shell set HERDR_SYNC_OFF
 SOURCE = "herdr-sync"
 ATTACH_ENV = "HERDR_SYNC_ATTACH"  # set on TUI panes made for an app terminal
@@ -275,8 +279,13 @@ class Watch:
         self.lead = {}      # TUI tab -> side whose layout wins when both changed
         self.plain = {}     # TUI terminal -> polls its pane has been outside hc
         self.mirrored = set()  # TUI terminals we gave a mirror in hc
+        self.machines_at = 0   # when machines() last ran
+        self.machine_tried = set()  # ssh targets hc couldn't add: not retried this run
 
     def tick(self):
+        if time.time() - self.machines_at >= MACHINES_S:
+            self.machines_at = time.time()
+            self.machines()
         panes = herdr("pane", "list")
         workspaces = herdr("workspace", "list")
         tabs = herdr("tab", "list")
@@ -358,6 +367,34 @@ class Watch:
                 "--label", f"tui.term={term}", "--label", "tui.mirror=1",
                 "--", HERDR, "terminal", "attach", term)
         self.plain = plain
+
+    def machines(self):
+        """Add each enabled TUI machine to herdr-core, and remove one the TUI dropped.
+
+        Only machines this follows are removed: ones it added, or that both sides had."""
+        tui, hc = run("herdr", "machine", "list", "--json"), run(HC, "machine", "ls", "--json")
+        if not isinstance(tui, list) or hc is None:
+            return
+        want = {m["target"]: m["label"] for m in tui if m.get("enabled")}
+        have = {m["target"]: m["name"] for m in hc.get("machines", [])}
+        try:
+            followed = set(json.load(open(MACHINES)))
+        except (OSError, ValueError):
+            followed = set()
+        followed |= set(want) & set(have)
+        for target in set(want) - set(have) - self.machine_tried:
+            print(f"herdr-sync: adding machine {target} to herdr-core", file=sys.stderr, flush=True)
+            if run(HC, "machine", "add", target, "--name", want[target], "--json") is None:
+                self.machine_tried.add(target)  # e.g. no hc there yet: `hc machine add` it by hand
+            else:
+                followed.add(target)
+        for target in (followed & set(have)) - set(want):
+            print(f"herdr-sync: removing machine {target} from herdr-core", file=sys.stderr, flush=True)
+            if run(HC, "machine", "rm", have[target]) is not None:
+                followed.discard(target)
+        followed &= set(want) | set(have)
+        os.makedirs(STATE_DIR, exist_ok=True)
+        json.dump(sorted(followed), open(MACHINES, "w"))
 
     def place(self, address, labels, pane, panes, nodes, live_ws, live_tabs):
         """Keep a terminal's app space/tab and its TUI pane's workspace/tab in step."""
