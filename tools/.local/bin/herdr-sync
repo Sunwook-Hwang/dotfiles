@@ -31,7 +31,7 @@ import uuid
 
 HOME = os.path.expanduser("~")
 HC = f"{HOME}/.local/bin/hc"
-HERDR = shutil.which("herdr") or "herdr"  # absolute: `hc run` gets no PATH
+HERDR = shutil.which("herdr", path=f"{os.environ.get('PATH', '')}:{HOME}/.local/bin:/opt/homebrew/bin") or "herdr"  # absolute: `hc run` and ssh get no such PATH
 STATE_DIR = f"{HOME}/.local/state/herdr-sync"
 PIDFILE = f"{STATE_DIR}/watch.pid"
 MAPFILE = f"{STATE_DIR}/map.json"
@@ -67,7 +67,7 @@ def local_terminals():
 
 
 def herdr(*args):
-    r = run("herdr", *args)
+    r = run(HERDR, *args)
     return None if r is None else r.get("result", {})
 
 
@@ -399,7 +399,7 @@ class Watch:
         """Add each enabled TUI machine to herdr-core, and remove one the TUI dropped.
 
         Only machines this follows are removed: ones it added, or that both sides had."""
-        tui, hc = run("herdr", "machine", "list", "--json"), run(HC, "machine", "ls", "--json")
+        tui, hc = run(HERDR, "machine", "list", "--json"), run(HC, "machine", "ls", "--json")
         if not isinstance(tui, list) or hc is None:
             return
         want = {m["target"]: m["label"] for m in tui if m.get("enabled")}
@@ -604,9 +604,9 @@ class Watch:
         if now == before:
             return
         if now:
-            run("herdr", "pane", "report-agent", pane, "--source", SOURCE, "--agent", now[0], "--state", now[1])
+            run(HERDR, "pane", "report-agent", pane, "--source", SOURCE, "--agent", now[0], "--state", now[1])
         elif before:
-            run("herdr", "pane", "release-agent", pane, "--source", SOURCE, "--agent", before[0])
+            run(HERDR, "pane", "release-agent", pane, "--source", SOURCE, "--agent", before[0])
         self.reported[pane] = now
 
 
