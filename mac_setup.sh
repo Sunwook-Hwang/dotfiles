@@ -178,10 +178,20 @@ function zsh_setup {
 function herdr_app_setup {
   # The Herdr app and herdr-core (`hc`), which herdr-sync needs. The app updates
   # itself; the app installer skips an older core, so update the core here too.
-  # Swapping the core keeps running terminals alive.
+  # Swapping the core keeps programs running but restarts it, which ends every
+  # `hc attach`. So with live terminals (or when hc can't tell), update only when
+  # asked: HC_UPDATE=1.
   if [[ ! -e /Applications/Herdr.app && ! -e "$HOME/Applications/Herdr.app" ]]; then
     echo "Installing the Herdr app..."
     curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+  fi
+  local hc="$HOME/.local/bin/hc" live=0
+  if [[ -x $hc ]]; then
+    live=$("$hc" ls --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["terminals"]))' 2>/dev/null) || live=unknown
+  fi
+  if [[ $live != 0 && -z ${HC_UPDATE-} ]]; then
+    echo "Skipping the herdr-core update: $live terminals are live. To update anyway: HC_UPDATE=1 ${0##*/} update"
+    return 0
   fi
   echo "Installing or updating herdr-core..."
   curl -fsSL https://releases.herdr.dev/core/install.sh | sh
