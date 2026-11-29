@@ -11,7 +11,7 @@ with restricted network access and limited resources.
 
 - `nvim`: ***FLASH***, the modular, package-free Neovim configuration.
 - `rvim`: Steel (`.scm`) port of ***FLASH***, linked to `~/.config/rvim`.
-- `zsh`, `csh`: Zsh and C shell/tcsh settings, aliases and local overrides.
+- `zsh`: Zsh settings, aliases and local overrides.
 - `git`: shared Git defaults with an optional private identity file.
 - `ghostty`, `herdr`: terminal and multiplexer settings. Setup also
   installs the [reviewr](https://github.com/persiyanov/herdr-reviewr) Herdr
@@ -100,7 +100,7 @@ revisions, licenses and adaptation details are listed in the
 
 ## Usage
 
-After installation, reload your shell with `source ~/.zshrc` or `source ~/.cshrc`:
+After installation, reload your shell with `source ~/.zshrc`:
 
 ```sh
 vi        # FLASH; nvim also works

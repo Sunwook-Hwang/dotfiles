@@ -92,7 +92,7 @@ function move_untracked_out {
   done < <(git ls-files -z --others --directory "$folder")
 }
 
-for folder in antigravity claude codex ghostty git herdr nvim rvim zsh csh tools; do
+for folder in antigravity claude codex ghostty git herdr nvim rvim zsh tools; do
   [[ -d "$folder" ]] || continue
   echo "Linking $folder"
   backup_conflicts "$folder"
