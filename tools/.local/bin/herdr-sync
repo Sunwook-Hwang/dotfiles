@@ -167,6 +167,15 @@ def app_blocks(node, out):
     return out
 
 
+def without(node, terminals):
+    """An app tree with those terminals' blocks taken out; None if nothing is left."""
+    if node.get("type") == "block":
+        return None if (node.get("content") or {}).get("terminal") in terminals else node
+    kids = [k for k in (without(n, terminals) for n in node.get("children", [])) if k]
+    return dict(node, children=kids) if kids else None
+
+
+
 class Map:
     """TUI workspace/tab ids <-> app space/tab ids, and the names last synced.
 
@@ -363,6 +372,9 @@ class Watch:
                 self.open_pane(address, got, panes, nodes, live_ws, live_tabs)
                 break
         self.mirror(panes, linked)
+        if not self.arrange(doc, linked, workspaces, tabs):
+            return  # someone else wrote first: try again next tick
+        nodes = app_names(doc)
         self.names(doc, nodes, workspaces, tabs)
         self.layout(doc, tabs, panes, linked)
 
@@ -464,6 +476,7 @@ class Watch:
         # Moved in the TUI (or new): move the app terminal to match.
         if run(HC, "label", address, f"herdr.space={want[0]}", f"herdr.tab={want[1]}") is not None:
             self.where[address] = (ws, tab) + want
+            labels["herdr.space"], labels["herdr.tab"] = want  # arrange() moves its block
 
     def open_pane(self, address, got, panes, nodes, live_ws, live_tabs):
         """Give a terminal opened in the app a TUI pane in the matching place."""
@@ -491,6 +504,60 @@ class Watch:
             self.map.link("tabs", new["tab_id"], app_tab)
             self.pending[address] = time.time()
             self.lead[new["tab_id"]] = "gui"
+
+    def arrange(self, doc, linked, workspaces, tabs):
+        """Put each TUI pane's block in the app space and tab its labels name.
+
+        The app places a terminal by its labels when it first shows it, but doesn't move it
+        when they change later, and no app may be open on this machine. A space or tab
+        this empties is closed, as closing its last pane would. False if the write lost a race."""
+        spaces = doc["value"].setdefault("spaces", [])
+        want = {a: (g["labels"]["herdr.space"], g["labels"]["herdr.tab"]) for a, g in linked.items()}
+        before = json.dumps(spaces, sort_keys=True)
+        blocks, emptied = {}, set()
+        for s in spaces:
+            for t in s.get("tabs", []):
+                stray = {a: b for a, b in app_blocks(t["root"], {}).items() if a in want and want[a] != (s["id"], t["id"])}
+                if stray:
+                    blocks.update(stray)
+                    t["root"] = without(t["root"], stray) or dict(t["root"], children=[])
+                    if not t["root"]["children"]:
+                        emptied.add(t["id"])
+        shown = {a for s in spaces for t in s.get("tabs", []) for a in app_blocks(t["root"], {})}
+        ws_name = {self.map.gui("spaces", w["workspace_id"]): w.get("label") for w in workspaces}
+        tab_name = {self.map.gui("tabs", t["tab_id"]): t.get("label") for t in tabs}
+        for address in sorted(want):
+            if address in shown:
+                continue
+            space_id, tab_id = want[address]
+            space = next((s for s in spaces if s["id"] == space_id), None)
+            if space is None:
+                space = {"folder": linked[address].get("cwd") or HOME, "id": space_id, "tabs": []}
+                if ws_name.get(space_id):
+                    space["name"] = ws_name[space_id]
+                spaces.append(space)
+            tab = next((t for t in space["tabs"] if t["id"] == tab_id), None)
+            if tab is None:
+                tab = {"id": tab_id, "name": tab_name.get(tab_id) or "1", "root": {"children": [], "id": tab_id, "type": "row"}}
+                space["tabs"].append(tab)
+            block = blocks.get(address) or {"content": {"terminal": address}, "id": "p" + uuid.uuid4().hex, "type": "block"}
+            block = {k: v for k, v in block.items() if k != "size"}
+            kids = tab["root"]["children"] = tab["root"]["children"] + [block]
+            for k in kids:
+                k["size"] = {"weight": round(1 / len(kids), 4)}
+            emptied.discard(tab_id)
+        for s in spaces:
+            kept = [t for t in s.get("tabs", []) if t["id"] not in emptied]
+            s["tabs"], s["closed"] = kept, len(kept) < len(s.get("tabs", [])) and not kept
+        spaces[:] = [s for s in spaces if not s.pop("closed")]
+        if json.dumps(spaces, sort_keys=True) == before:
+            return True
+        print("herdr-sync: rearranging the app's spaces and tabs to match the TUI", file=sys.stderr, flush=True)
+        done = core("doc.set", name="herdr-app", value=doc["value"], version=doc["version"])
+        if done is None:
+            return False
+        doc["version"] = done["version"]
+        return True
 
     def names(self, doc, nodes, workspaces, tabs):
         """Each name follows the side that changed it since the last sync; the TUI wins a tie."""
