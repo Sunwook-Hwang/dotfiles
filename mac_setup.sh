@@ -53,6 +53,7 @@ function update_setup {
   brew upgrade --greedy
   brew doctor || true
   setup_claude_cli update
+  herdr_app_setup
   run_dotfiles_script install_dotfiles.sh
   source "$CURDIR/agents/sources.sh"
   install_gsd --claude --codex
@@ -175,11 +176,15 @@ function zsh_setup {
 }
 
 function herdr_app_setup {
-  # The Herdr app and herdr-core (`hc`), which herdr-sync needs. The app keeps both
-  # current after this, so only install when it is missing.
-  [[ -e /Applications/Herdr.app || -e "$HOME/Applications/Herdr.app" ]] && return 0
-  echo "Installing the Herdr app and herdr-core..."
-  curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+  # The Herdr app and herdr-core (`hc`), which herdr-sync needs. The app updates
+  # itself; the app installer skips an older core, so update the core here too.
+  # Swapping the core keeps running terminals alive.
+  if [[ ! -e /Applications/Herdr.app && ! -e "$HOME/Applications/Herdr.app" ]]; then
+    echo "Installing the Herdr app..."
+    curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+  fi
+  echo "Installing or updating herdr-core..."
+  curl -fsSL https://releases.herdr.dev/core/install.sh | sh
 }
 
 function neovide_setup {
