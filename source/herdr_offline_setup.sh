@@ -1,6 +1,6 @@
 #!/bin/sh
-# Offline setup shipped inside herdr-plugins-linux-x86_64.tar.gz as setup.sh (and run by
-# herdr-offline-linux-x86_64.sh). Installs the bundled Herdr TUI and proqi binaries, copies
+# Offline setup shipped inside herdr-offline-linux-x86_64.sh as setup.sh, which that file
+# runs. Installs the bundled Herdr TUI and proqi binaries, copies
 # the bundled Herdr plugins to a permanent directory and links them with
 # `herdr plugin link`. No network use.
 set -eu

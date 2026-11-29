@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Build herdr-plugins-linux-x86_64.tar.gz for machines without internet access: the Herdr
-# TUI, the plugins in source/herdr_plugins.sh with their Linux x86_64 binaries, and setup.sh.
-# Also build herdr-offline-linux-x86_64.sh, the same as one file that installs itself.
-# Optionally upload both to a GitHub release of this repository.
+# Build herdr-offline-linux-x86_64.sh for machines without internet access: one file that
+# installs the Herdr TUI and the plugins in source/herdr_plugins.sh with their Linux x86_64
+# binaries. Optionally upload it to a GitHub release of this repository.
 set -euo pipefail
 
 usage() { echo "Usage: ${0##*/} [--upload <release-tag>]"; }
@@ -73,9 +72,7 @@ for entry in "${HERDR_PLUGINS[@]}"; do
 done
 
 install -m 0755 "$CURDIR/source/herdr_offline_setup.sh" "$root/setup.sh"
-tar -C "$work" -czf "$CURDIR/$name.tar.gz" "$name"
-(cd "$CURDIR" && shasum -a 256 "$name.tar.gz" >"$name.tar.gz.sha256")
-echo "Built $CURDIR/$name.tar.gz"
+tar -C "$work" -czf "$work/$name.tar.gz" "$name"
 
 # One file: a sh header that unpacks the archive appended after it and runs setup.sh.
 installer=herdr-offline-linux-x86_64.sh
@@ -94,15 +91,13 @@ sh "\$tmp/$name/setup.sh"
 exit 0
 __ARCHIVE__
 HEADER
-  cat "$CURDIR/$name.tar.gz"
+  cat "$work/$name.tar.gz"
 } >"$CURDIR/$installer"
 chmod 0755 "$CURDIR/$installer"
-(cd "$CURDIR" && shasum -a 256 "$installer" >"$installer.sha256")
 echo "Built $CURDIR/$installer"
 cat "$root/MANIFEST"
 
 if [[ -n "$upload_tag" ]]; then
-  gh release upload "$upload_tag" "$CURDIR/$name.tar.gz" "$CURDIR/$name.tar.gz.sha256" \
-    "$CURDIR/$installer" "$CURDIR/$installer.sha256" --clobber
+  gh release upload "$upload_tag" "$CURDIR/$installer" --clobber
   echo "Uploaded to release $upload_tag"
 fi
