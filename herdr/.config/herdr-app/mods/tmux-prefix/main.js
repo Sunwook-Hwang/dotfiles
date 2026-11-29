@@ -5,9 +5,8 @@ import { agents, closeOverlay, focused, hc, nextCommand, panes, props, run, spac
 // herdrdev/herdr-layout-examples tmux-prefix, remapped to the Herdr TUI keymap:
 // its defaults with herdr/.config/herdr/config.toml on top (Ctrl+A prefix, s/v
 // splits, H/J/K/L resize, `,` settings, Ctrl+P/N and Ctrl+1-9 agents). TUI keys
-// with no app equivalent are left out: a, i (proqi) and space (layout cycle). Only repeatable
-// actions start a timer: the first key after Ctrl+A can take as long as you like.
-const REPEAT_MS = 500;
+// with no app equivalent are left out: a, i (proqi) and space (layout cycle). As in the TUI,
+// each key after Ctrl+A acts once and closes the popup; use r for repeated resizing.
 const HC = '"$HOME/.local/bin/hc"'; // expanded by the zsh that runs it
 
 // Focuses the next (by = 1) or previous (by = -1) pane of the shown tab.
@@ -39,16 +38,16 @@ function editScrollback() {
   run("terminal.open", { argv: ["/bin/zsh", "-lc", script], place: "tab", name: "scrollback" });
 }
 
-// [key, label, command or function, args, repeatable, mode to enter]
+// [key, label, command or function, args, mode to enter]
 const BINDINGS = [
-  ["?", "Help: every key, / to search", null, {}, false, "help"],
+  ["?", "Help: every key, / to search", null, {}, "help"],
   [",", "Settings", "app.settings"],
   ["N", "New workspace", "space.new"],
   ["G", "New worktree", "mod.open", { name: "worktree" }],
   ["W", "Rename workspace", "space.rename"],
   ["D", "Close workspace", "space.close"],
-  ["w", "Navigate workspaces and agents", null, {}, false, "nav"],
-  ["g", "Go to (navigate, searching)", null, {}, false, "goto"],
+  ["w", "Navigate workspaces and agents", null, {}, "nav"],
+  ["g", "Go to (navigate, searching)", null, {}, "goto"],
   ["q", "Detach (hide window)", "app.hide"],
   ["o", "Agent that needs you", focusUrgent],
   ["R", "Review commits and branches, comment lines (Juhas)", "pane.split", { direction: "right", mod: "juhas" }],
@@ -59,22 +58,22 @@ const BINDINGS = [
   ["X", "Close tab", "tab.close"],
   ["P", "Rename pane", "pane.rename"],
   ["e", "Scrollback in nvim", editScrollback],
-  ["[", "Copy mode", null, {}, false, "copy"],
-  ["tab", "Next pane", () => cyclePane(1), {}, true],
-  ["shift-tab", "Previous pane", () => cyclePane(-1), {}, true],
-  ["h", "Focus left", "pane.go", { direction: "left" }, true],
-  ["j", "Focus down", "pane.go", { direction: "down" }, true],
-  ["k", "Focus up", "pane.go", { direction: "up" }, true],
-  ["l", "Focus right", "pane.go", { direction: "right" }, true],
-  ["left", "Focus left", "pane.go", { direction: "left" }, true],
-  ["down", "Focus down", "pane.go", { direction: "down" }, true],
-  ["up", "Focus up", "pane.go", { direction: "up" }, true],
-  ["right", "Focus right", "pane.go", { direction: "right" }, true],
-  ["H", "Resize left", "pane.resize", { direction: "left" }, true],
-  ["J", "Resize down", "pane.resize", { direction: "down" }, true],
-  ["K", "Resize up", "pane.resize", { direction: "up" }, true],
-  ["L", "Resize right", "pane.resize", { direction: "right" }, true],
-  ["r", "Resize mode", null, {}, false, "resize"],
+  ["[", "Copy mode", null, {}, "copy"],
+  ["tab", "Next pane", () => cyclePane(1)],
+  ["shift-tab", "Previous pane", () => cyclePane(-1)],
+  ["h", "Focus left", "pane.go", { direction: "left" }],
+  ["j", "Focus down", "pane.go", { direction: "down" }],
+  ["k", "Focus up", "pane.go", { direction: "up" }],
+  ["l", "Focus right", "pane.go", { direction: "right" }],
+  ["left", "Focus left", "pane.go", { direction: "left" }],
+  ["down", "Focus down", "pane.go", { direction: "down" }],
+  ["up", "Focus up", "pane.go", { direction: "up" }],
+  ["right", "Focus right", "pane.go", { direction: "right" }],
+  ["H", "Resize left", "pane.resize", { direction: "left" }],
+  ["J", "Resize down", "pane.resize", { direction: "down" }],
+  ["K", "Resize up", "pane.resize", { direction: "up" }],
+  ["L", "Resize right", "pane.resize", { direction: "right" }],
+  ["r", "Resize mode", null, {}, "resize"],
   ["v", "Split right", "pane.split", { direction: "right" }],
   ["s", "Split down", "pane.split", { direction: "down" }],
   ["-", "Split down", "pane.split", { direction: "down" }],
@@ -109,14 +108,6 @@ function plainKey(e) {
   return e.key_char ?? (m.shift && e.key.length === 1 ? e.key.toUpperCase() : e.key);
 }
 
-function forwardKey(e, key) {
-  if (["enter", "tab", "backspace", "left", "right", "up", "down", "space"].includes(e.key)) return e.key;
-  if (key === " ") return "space";
-  if (/^[A-Z]$/.test(key)) return `shift+${key.toLowerCase()}`;
-  if (key.length === 1 && "abcdefghijklmnopqrstuvwxyz0123456789`\\[],=-.';/".includes(key)) return key === "\\" ? "backslash" : key;
-  return null;
-}
-
 const STATUS_FILTER = { b: "blocked", w: "working", i: "idle", d: "done" };
 
 // Every pane as a navigate row, space by space, in tab order.
@@ -135,9 +126,7 @@ export default class TmuxPrefix extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.handle.focus();
-    this.repeat = false;
     this.mode = null;
-    this.generation = 0;
     this.query = "";
     this.searching = false;
     this.filter = null;
@@ -157,7 +146,6 @@ export default class TmuxPrefix extends View {
   }
 
   send(key, cx) {
-    this.generation++;
     const terminal = focused()?.terminal;
     if (!terminal) return this.dismiss();
     // hc starts its subprocess at the call, before closing cancels this view's tasks.
@@ -175,8 +163,6 @@ export default class TmuxPrefix extends View {
 
   enter(mode, cx) {
     this.mode = mode === "goto" ? "nav" : mode;
-    this.repeat = false;
-    this.generation++;
     this.query = "";
     this.searching = mode === "goto";
     this.filter = null;
@@ -295,24 +281,13 @@ export default class TmuxPrefix extends View {
       return run(ctrl[2], ctrl[3] ?? {});
     }
     const binding = plain && BINDINGS.find((b) => b[0] === key);
-    if (!binding) {
-      const forwarded = this.repeat && plain && forwardKey(e, key);
-      if (forwarded) return this.send(forwarded, cx);
-      return this.dismiss();
-    }
-    const [, , command, args = {}, repeatable = false, mode] = binding;
+    if (!binding) return this.dismiss();
+    const [, , command, args = {}, mode] = binding;
     if (mode) return this.enter(mode, cx);
-    if (!repeatable) this.dismiss();
+    // Close first, so the terminal has the keyboard again when the command lands.
+    this.dismiss();
     if (typeof command === "function") command();
     else run(command, args);
-    if (repeatable) {
-      this.repeat = true;
-      const generation = ++this.generation;
-      cx.timer.after(REPEAT_MS, () => {
-        if (this.generation === generation) this.dismiss();
-      });
-      cx.notify();
-    }
   }
 
   render() {
@@ -327,9 +302,9 @@ export default class TmuxPrefix extends View {
       heading = `Navigate · j k ← → · / b w i d a · Enter${filter}${search}`;
       rows = this.navList().map((r, i) => [i === this.cursor ? "›" : "", r.label, r.status ?? ""]);
     } else {
-      heading = this.repeat ? `Repeat · ${REPEAT_MS} ms` : "Ctrl+A · waiting for a key";
+      heading = "Ctrl+A · waiting for a key";
       rows = BINDINGS.filter(([key]) => !["left", "right", "up", "down"].includes(key) && !/^\d$/.test(key))
-        .map(([key, label, , , repeatable]) => [key, label, repeatable ? "repeat" : ""]);
+        .map(([key, label]) => [key, label, ""]);
     }
     return v_flex().id("tmux-prefix").track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
