@@ -81,6 +81,7 @@ function cask_setup {
     mactex
     slack
     spotify
+    tailscale-app
   )
   if brew list --cask mactex-no-gui >/dev/null 2>&1; then
     echo "mactex-no-gui is installed; uninstalling it before installing mactex."
@@ -173,6 +174,14 @@ function zsh_setup {
     git clone https://github.com/zsh-users/zsh-syntax-highlighting "$ZSH_CUSTOM/plugins/zsh-syntax-highlighting"
 }
 
+function herdr_app_setup {
+  # The Herdr app and herdr-core (`hc`), which herdr-sync needs. The app keeps both
+  # current after this, so only install when it is missing.
+  [[ -e /Applications/Herdr.app || -e "$HOME/Applications/Herdr.app" ]] && return 0
+  echo "Installing the Herdr app and herdr-core..."
+  curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+}
+
 function neovide_setup {
   brew list --versions neovide >/dev/null 2>&1 || brew install neovide
   brew list --versions dockutil >/dev/null 2>&1 || brew install dockutil
@@ -232,6 +241,7 @@ if [[ "$COMMAND" == "" || "$COMMAND" == "base" ]]; then
   cask_setup
   font_setup
 
+  herdr_app_setup
   neovide_setup
   bash "$CURDIR/install_agent_tools.sh"
 
