@@ -71,6 +71,7 @@ for entry in "${HERDR_PLUGINS[@]}"; do
   esac
 done
 
+install -m 0644 "$CURDIR/herdr/.config/herdr/config.toml" "$root/config.toml"
 install -m 0755 "$CURDIR/source/herdr_offline_setup.sh" "$root/setup.sh"
 tar -C "$work" -czf "$work/$name.tar.gz" "$name"
 
