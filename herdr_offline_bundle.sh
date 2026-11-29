@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build herdr-plugins-linux-x86_64.tar.gz for machines without internet access:
-# the plugins in source/herdr_plugins.sh with their Linux x86_64 binaries and setup.sh.
-# Optionally upload it to a GitHub release of this repository.
+# Build herdr-plugins-linux-x86_64.tar.gz for machines without internet access: the Herdr
+# TUI, the plugins in source/herdr_plugins.sh with their Linux x86_64 binaries, and setup.sh.
+# Also build herdr-offline-linux-x86_64.sh, the same as one file that installs itself.
+# Optionally upload both to a GitHub release of this repository.
 set -euo pipefail
 
 usage() { echo "Usage: ${0##*/} [--upload <release-tag>]"; }
@@ -35,6 +36,17 @@ fetch_release() {
   tar -xzf "$work/archive.tar.gz" -C "$out"
 }
 
+# The Herdr TUI: the latest release, checked against herdr.dev's manifest.
+curl -fsSL https://herdr.dev/latest.json -o "$work/latest.json"
+read -r herdr_version herdr_url herdr_sum < <(python3 -c '
+import json, sys
+m = json.load(open(sys.argv[1]))
+print(m["version"], m["assets"]["linux-x86_64"], m["sha256"]["linux-x86_64"])' "$work/latest.json")
+curl -fsSL "$herdr_url" -o "$root/bin/herdr"
+[[ "$(shasum -a 256 "$root/bin/herdr" | awk '{print $1}')" == "$herdr_sum" ]] || { echo "Checksum mismatch: $herdr_url" >&2; exit 1; }
+chmod 0755 "$root/bin/herdr"
+echo "herdr herdrdev/herdr v$herdr_version" >>"$root/MANIFEST"
+
 manifest_version() { grep -m1 '^version' "$1/herdr-plugin.toml" | sed -E 's/.*"([^"]+)".*/\1/'; }
 
 for entry in "${HERDR_PLUGINS[@]}"; do
@@ -64,9 +76,33 @@ install -m 0755 "$CURDIR/source/herdr_offline_setup.sh" "$root/setup.sh"
 tar -C "$work" -czf "$CURDIR/$name.tar.gz" "$name"
 (cd "$CURDIR" && shasum -a 256 "$name.tar.gz" >"$name.tar.gz.sha256")
 echo "Built $CURDIR/$name.tar.gz"
+
+# One file: a sh header that unpacks the archive appended after it and runs setup.sh.
+installer=herdr-offline-linux-x86_64.sh
+{
+  cat <<HEADER
+#!/bin/sh
+# Install Herdr (the TUI) and its plugins on Linux x86_64 without network access:
+#   sh $installer
+# HERDR_INSTALL_DIR (default ~/.local/bin) picks where herdr and proqi go.
+set -eu
+tmp=\$(mktemp -d)
+trap 'rm -rf "\$tmp"' EXIT
+line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
+tail -n +"\$line" "\$0" | tar -xz -C "\$tmp"
+sh "\$tmp/$name/setup.sh"
+exit 0
+__ARCHIVE__
+HEADER
+  cat "$CURDIR/$name.tar.gz"
+} >"$CURDIR/$installer"
+chmod 0755 "$CURDIR/$installer"
+(cd "$CURDIR" && shasum -a 256 "$installer" >"$installer.sha256")
+echo "Built $CURDIR/$installer"
 cat "$root/MANIFEST"
 
 if [[ -n "$upload_tag" ]]; then
-  gh release upload "$upload_tag" "$CURDIR/$name.tar.gz" "$CURDIR/$name.tar.gz.sha256" --clobber
+  gh release upload "$upload_tag" "$CURDIR/$name.tar.gz" "$CURDIR/$name.tar.gz.sha256" \
+    "$CURDIR/$installer" "$CURDIR/$installer.sha256" --clobber
   echo "Uploaded to release $upload_tag"
 fi
