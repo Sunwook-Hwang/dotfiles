@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offline setup shipped inside claude-skills-offline.tar.gz as setup.sh.
+# Offline setup shipped inside claude-skills-offline.sh as setup.sh, which that file runs.
 # Copies the bundled skills and plugins into ${CLAUDE_CONFIG_DIR:-~/.claude}/skills (Claude Code loads each plugin
 # there as <plugin>@skills-dir, so /plugin:skill names and plugin hooks work as on an installed plugin), the GSD
 # agents into agents, and installs gsd-core, GSD's helper files and CLAUDE.md, backing up existing gsd-core and

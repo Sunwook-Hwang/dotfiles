@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build claude-skills-offline.tar.gz for a machine without internet access: the Claude Code skills in
+# Build claude-skills-offline.sh for a machine without internet access, one file that installs the Claude Code skills in
 # ~/.claude/skills, the Claude plugins install_agent_tools.sh installs, GSD's gsd-core files and agents, and this
 # repository's CLAUDE.md. Each plugin ships whole as ~/.claude/skills/<plugin>, which Claude Code loads as
 # <plugin>@skills-dir: same /plugin:skill names and hooks as an installed plugin, without settings.json.
@@ -68,11 +68,31 @@ done
 cp "$CURDIR/claude/.claude/CLAUDE.md" "$root/CLAUDE.md"
 install -m 0755 "$CURDIR/source/claude_offline_setup.sh" "$root/setup.sh"
 # Leave out macOS extended attributes and the local owner name.
-tar -C "$work" --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$CURDIR/$name.tar.gz" "$name"
-(cd "$CURDIR" && shasum -a 256 "$name.tar.gz" >"$name.tar.gz.sha256")
-echo "Built $CURDIR/$name.tar.gz ($(ls "$root/skills" | wc -l | tr -d ' ') skills and plugins, $(ls "$root/agents" | wc -l | tr -d ' ') agents)"
+tar -C "$work" --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$work/$name.tar.gz" "$name"
+
+# One file: a sh header that unpacks the archive appended after it and runs setup.sh.
+installer=$name.sh
+{
+  cat <<HEADER
+#!/bin/sh
+# Install Claude Code skills, plugins, GSD and CLAUDE.md without network access:
+#   sh $installer
+# CLAUDE_CONFIG_DIR (default ~/.claude) picks where they go.
+set -eu
+tmp=\$(mktemp -d)
+trap 'rm -rf "\$tmp"' EXIT
+line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
+tail -n +"\$line" "\$0" | tar -xz -C "\$tmp"
+sh "\$tmp/$name/setup.sh"
+exit 0
+__ARCHIVE__
+HEADER
+  cat "$work/$name.tar.gz"
+} >"$CURDIR/$installer"
+chmod 0755 "$CURDIR/$installer"
+echo "Built $CURDIR/$installer ($(ls "$root/skills" | wc -l | tr -d ' ') skills and plugins, $(ls "$root/agents" | wc -l | tr -d ' ') agents)"
 
 if [[ -n "$upload_tag" ]]; then
-  gh release upload "$upload_tag" "$CURDIR/$name.tar.gz" "$CURDIR/$name.tar.gz.sha256" --clobber
+  gh release upload "$upload_tag" "$CURDIR/$installer" --clobber
   echo "Uploaded to release $upload_tag"
 fi
