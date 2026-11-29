@@ -161,4 +161,23 @@ function install_herdr_plugins {
 }
 [[ "$TARGET" != "$HOME" ]] || install_herdr_plugins
 
+# Juhas (review commits, branches and uncommitted work; comment lines; send to the agent)
+# for the Herdr app. Its mod is many JS modules, which stow's per-file links break,
+# so its own installer copies it in.
+function install_juhas {
+  [[ -x "$TARGET/.local/bin/herdr-app" && ! -d "$TARGET/.config/herdr-app/mods/juhas" ]] || return 0
+  command -v node >/dev/null 2>&1 || { echo "Warning: Juhas needs Node.js 22+ to install; skipped." >&2; return 0; }
+  echo "Installing Juhas into the Herdr app"
+  local src
+  src="$(mktemp -d)"
+  if git clone -q --depth 1 https://github.com/rgonek/Juhas "$src/juhas"; then
+    PATH="$TARGET/.local/bin:$PATH" node "$src/juhas/scripts/install.mjs" ||
+      echo "Warning: Juhas failed to install; continuing without it." >&2
+  else
+    echo "Warning: could not download Juhas; continuing without it." >&2
+  fi
+  rm -rf "$src"
+}
+[[ "$TARGET" != "$HOME" ]] || install_juhas
+
 echo "Done."

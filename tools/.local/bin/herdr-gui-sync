@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Mirror the Herdr desktop app's spaces, tabs and panes into the Herdr TUI.
+
+Each GUI space becomes a TUI workspace, each tab a tab, and each terminal a pane
+that runs `hc attach <terminal>`, so both show the same live terminals. Running it
+again closes the workspaces it made last time and mirrors the app's current state.
+Each pane is named after its terminal and reports the GUI agent's status, so the
+TUI's agent list matches. With --watch it keeps reporting status every 3 seconds.
+One-way: changes made in the TUI are not copied back.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+HERDR_APP = f"{HOME}/.local/bin/herdr-app"
+HC = f"{HOME}/.local/bin/hc"
+STATE = f"{HOME}/.local/state/herdr-gui-sync.json"
+
+
+def call(*argv):
+    out = subprocess.run(argv, capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"{' '.join(argv[:3])} failed: {out.stderr.strip() or out.stdout.strip()}")
+    return json.loads(out.stdout) if out.stdout.strip() else {}
+
+
+def herdr(*args):
+    return call("herdr", *args).get("result", {})
+
+
+# GUI status -> TUI agent state.
+STATES = {"working": "working", "blocked": "blocked", "done": "idle", "idle": "idle"}
+
+
+def attach(pane, terminal, names):
+    herdr("pane", "run", pane, f"exec {HC} attach {terminal}")
+    if names.get(terminal):
+        herdr("pane", "rename", pane, names[terminal][:40])
+
+
+def report(mirror):
+    """Report each mirrored agent's GUI status on its TUI pane."""
+    statuses = {t["terminal"]: t for s in call(HERDR_APP, "ls")["spaces"] for tab in s["tabs"] for t in tab["terminals"]}
+    for terminal, pane in mirror.items():
+        t = statuses.get(terminal)
+        if t and t.get("app") and t.get("status"):
+            subprocess.run(["herdr", "pane", "report-agent", pane, "--source", "herdr-gui-sync",
+                            "--agent", "claude" if t["app"] == "claude-code" else t["app"],
+                            "--state", STATES.get(t["status"], "unknown")], capture_output=True)
+
+
+def terminal_names():
+    """Each herdr-core terminal's name, else its title (a Claude session's title)."""
+    names = {}
+    for t in call(HC, "ls")["terminals"]:
+        title = call(HC, "get", t["address"]).get("title") or ""
+        names[t["address"]] = t.get("name") or title.lstrip("✳⠂⠐ ").strip()
+    return names
+
+
+def main():
+    try:
+        made = json.load(open(STATE))
+    except (OSError, ValueError):
+        made = []
+    live = {w["workspace_id"] for w in herdr("workspace", "list")["workspaces"]}
+    for workspace in made:
+        if workspace in live:
+            herdr("workspace", "close", workspace)
+
+    made, mirror, names = [], {}, terminal_names()
+    for space in call(HERDR_APP, "ls")["spaces"]:
+        workspace = None
+        for tab in space["tabs"]:
+            terminals = [t["terminal"] for t in tab["terminals"]]
+            if not terminals:
+                continue
+            if workspace is None:
+                r = herdr("workspace", "create", "--cwd", space["folder"] or HOME, "--label", space["name"], "--no-focus")
+                workspace = r["workspace"]["workspace_id"]
+                made.append(workspace)
+            else:
+                r = herdr("tab", "create", "--workspace", workspace, "--cwd", space["folder"] or HOME,
+                          "--label", tab["name"], "--no-focus")
+            pane = r["root_pane"]["pane_id"]
+            attach(pane, terminals[0], names)
+            mirror[terminals[0]] = pane
+            for i, terminal in enumerate(terminals[1:]):
+                direction = "right" if i % 2 == 0 else "down"
+                pane = herdr("pane", "split", "--pane", pane, "--direction", direction, "--no-focus")["pane"]["pane_id"]
+                attach(pane, terminal, names)
+                mirror[terminal] = pane
+        if workspace:
+            print(f"{space['name']}: {len(space['tabs'])} tabs")
+
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    json.dump(made, open(STATE, "w"))
+    report(mirror)
+    while "--watch" in sys.argv[1:]:
+        time.sleep(3)
+        report(mirror)
+
+
+if __name__ == "__main__":
+    main()
