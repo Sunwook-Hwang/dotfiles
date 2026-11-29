@@ -74,7 +74,6 @@ COMMON_PACKAGES=(
   tailwindcss-language-server
   tar
   texlab
-  tmux
   tree
   ty
   typescript-language-server
@@ -488,13 +487,6 @@ function zsh_setup {
   fi
 }
 
-function tmux_setup {
-  echo "[*] tmux_setup"
-
-  run_dotfiles_script clean_dotfiles.sh
-  rm -f "$USERDIR/.tmux.conf"
-}
-
 function nvim_setup {
   echo "[*] nvim_setup"
 
@@ -504,7 +496,6 @@ function nvim_setup {
 
 function core_setup {
   zsh_setup
-  tmux_setup
   nvim_setup
 }
 

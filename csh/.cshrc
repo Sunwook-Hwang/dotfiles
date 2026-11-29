@@ -9,11 +9,8 @@ if (-d /opt/homebrew/bin) set path = ( /opt/homebrew/bin $path:q )
 if (-d /opt/homebrew/sbin) set path = ( /opt/homebrew/sbin $path:q )
 set path = ( "$HOME/.local/bin" $path:q )
 
-alias tmux 'env TERM=xterm-256color tmux'
-alias tad 'tmux at -d'
 alias lg 'lazygit'
 alias vi 'env NVIM_APPNAME=nvim nvim'
-alias neovide 'env NVIM_APPNAME=neovide-terminal neovide'
 
 # tcsh supplies native history, completion and a prompt; Zsh plugins do not load here.
 if ($?prompt) then

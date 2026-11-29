@@ -15,7 +15,7 @@ editor indentation and line endings.
 
 All files use UTF-8 and LF line endings. Do not strip trailing whitespace from
 nonempty lines indiscriminately: it can be part of mappings, strings, or Markdown.
-Git config entries keep tab indentation. TOML, tmux, Ghostty and Git settings are
+Git config entries keep tab indentation. TOML, Ghostty and Git settings are
 not rewritten by a formatter for a different language.
 
 ## Editor integration

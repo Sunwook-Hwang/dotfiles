@@ -92,7 +92,7 @@ function move_untracked_out {
   done < <(git ls-files -z --others --directory "$folder")
 }
 
-for folder in antigravity claude codex ghostty git herdr nvim neovide-terminal rvim zsh csh tmux tools; do
+for folder in antigravity claude codex ghostty git herdr nvim rvim zsh csh tools; do
   [[ -d "$folder" ]] || continue
   echo "Linking $folder"
   backup_conflicts "$folder"
@@ -108,12 +108,10 @@ if [[ -f "$codex_dir/config.local.toml" || -f "$codex_dir/.dotfiles-overlay.json
   python3 "$CURDIR/source/sync_codex_config.py" "$codex_dir"
 fi
 
-for app in nvim neovide-terminal; do
-  if [[ ! "$TARGET/.config/$app/init.lua" -ef "$CURDIR/$app/.config/$app/init.lua" ]]; then
-    echo "Neovim configuration was not linked correctly: $TARGET/.config/$app/init.lua" >&2
-    exit 1
-  fi
-done
+if [[ ! "$TARGET/.config/nvim/init.lua" -ef "$CURDIR/nvim/.config/nvim/init.lua" ]]; then
+  echo "Neovim configuration was not linked correctly: $TARGET/.config/nvim/init.lua" >&2
+  exit 1
+fi
 
 # Start rvi once so its first real launch with the linked config is warm.
 # Any failure or a run past 10 s is ignored; the install has already succeeded.

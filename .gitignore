@@ -1,5 +1,4 @@
 *__pycache__*
-tmux*.log
 /nvim.log
 indent.log
 .DS_Store

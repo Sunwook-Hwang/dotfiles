@@ -20,10 +20,6 @@ elif [[ -o interactive && -n ${HERDR_PANE_ID-} && -n ${HERDR_SYNC_OFF-} ]] && co
 fi
 unset _herdr_sync_t
 
-alias tmux='env TERM=xterm-256color tmux'
-
-alias tad='tmux at -d'
-
 alias lg='lazygit'
 
 alias hd='herdr'
@@ -44,7 +40,6 @@ unfunction vi 2>/dev/null || true
 # FLASH is the default editor.
 alias vi='env NVIM_APPNAME=nvim nvim'
 
-alias neovide='NVIM_APPNAME=neovide-terminal neovide'
 
 ZSH_THEME="robbyrussell"
 ZSH_DISABLE_COMPFIX="true"

@@ -10,13 +10,10 @@ with restricted network access and limited resources.
 ## Included
 
 - `nvim`: ***FLASH***, the modular, package-free Neovim configuration.
-- `neovide-terminal`: Neovide is a Neovim GUI, configured here as a **standalone
-  terminal**. It opens directly in a shell, hides editor UI, and provides font
-  zoom and clipboard paste shortcuts. macOS setup also configures its Dock icon.
 - `rvim`: Steel (`.scm`) port of ***FLASH***, linked to `~/.config/rvim`.
 - `zsh`, `csh`: Zsh and C shell/tcsh settings, aliases and local overrides.
 - `git`: shared Git defaults with an optional private identity file.
-- `ghostty`, `herdr`, `tmux`: terminal and multiplexer settings. Setup also
+- `ghostty`, `herdr`: terminal and multiplexer settings. Setup also
   installs the [reviewr](https://github.com/persiyanov/herdr-reviewr) Herdr
   plugin (`Ctrl+A` then `Shift+R` toggles it).
 - `claude`, `codex`: coding-agent guidance; [agent tools](agents/README.md)
@@ -52,7 +49,7 @@ Both setup scripts expose only these targets:
 | Target | macOS | Linux |
 | --- | --- | --- |
 | No argument | Full setup, same as `base` | Full setup, link dotfiles, then start Zsh |
-| `base` | Full setup: packages, apps, fonts, shell, Neovide, dotfiles and agent tools | Packages and Neovim only |
+| `base` | Full setup: packages, apps, fonts, shell, dotfiles and agent tools | Packages and Neovim only |
 | `update` | Update Homebrew packages and VS Code extensions, export extensions, relink dotfiles | Update distribution packages and VS Code extensions, export extensions, relink dotfiles |
 | `link` | Link dotfiles and install missing VS Code extensions | Same |
 | `unlink` | Remove dotfiles links; keep installed programs and extensions | Same |
@@ -107,7 +104,6 @@ After installation, reload your shell with `source ~/.zshrc` or `source ~/.cshrc
 
 ```sh
 vi        # FLASH; nvim also works
-neovide   # Standalone terminal profile
 ```
 
 To replace only the FLASH configuration from a release ZIP:
