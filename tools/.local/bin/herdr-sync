@@ -17,6 +17,7 @@ through herdr-core's "herdr-app" document, so this works with the app closed.
 """
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -26,6 +27,7 @@ import uuid
 
 HOME = os.path.expanduser("~")
 HC = f"{HOME}/.local/bin/hc"
+HERDR = shutil.which("herdr") or "herdr"  # absolute: `hc run` gets no PATH
 STATE_DIR = f"{HOME}/.local/state/herdr-sync"
 PIDFILE = f"{STATE_DIR}/watch.pid"
 MAPFILE = f"{STATE_DIR}/map.json"
@@ -264,8 +266,8 @@ class Watch:
         self.layouts = {}   # TUI tab -> (TUI layout, app layout) last in step
         self.settle = set() # TUI tabs just rearranged: take what they show as in step
         self.lead = {}      # TUI tab -> side whose layout wins when both changed
-        self.plain = {}     # TUI terminal -> polls its pane has run a plain shell
-        self.revived = set()  # TUI terminals we told to re-exec their shell
+        self.plain = {}     # TUI terminal -> polls its pane has been outside hc
+        self.mirrored = set()  # TUI terminals we gave a mirror in hc
 
     def tick(self):
         panes = herdr("pane", "list")
@@ -306,7 +308,8 @@ class Watch:
             self.pending.pop(address, None)
             seen_panes.add(pane["pane_id"])
             self.place(address, got["labels"], pane, panes, nodes, live_ws, live_tabs)
-            self.report(pane["pane_id"], got.get("status") or {})
+            if "tui.mirror" not in got["labels"]:  # the TUI sees a mirrored agent itself
+                self.report(pane["pane_id"], got.get("status") or {})
         for address in set(self.where) - set(linked):
             del self.where[address]
         for pane in set(self.reported) - seen_panes:
@@ -316,33 +319,37 @@ class Watch:
                 # One at a time: the next tick sees the new pane and places its neighbours beside it.
                 self.open_pane(address, got, panes, nodes, live_ws, live_tabs)
                 break
-        self.revive(panes, linked)
+        self.mirror(panes, linked)
         self.names(doc, nodes, workspaces, tabs)
         self.layout(doc, tabs, panes, linked)
 
-    def revive(self, panes, linked):
-        """Re-exec an idle zsh in a TUI pane that isn't in a hc terminal, so the zsh hook attaches it.
+    def mirror(self, panes, linked):
+        """Show a TUI pane that isn't in a hc terminal in the app, through a hc terminal that
+        attaches to it (`herdr terminal attach`).
 
-        Such a pane started before the hook was installed, or while the hook failed. It is
-        missing from the app and holds its tab's layout out of sync. A pane busy with a program,
-        or whose shell set HERDR_SYNC_OFF, is left alone; each pane is tried once."""
+        Such a pane started before the zsh hook was installed or while the hook failed, and
+        may be running an agent that can't move into hc. The mirror shows it and takes input,
+        so the pane, and its tab's layout, sync like any other. A pane whose shell set
+        HERDR_SYNC_OFF, or one still running `hc attach`, is left alone; each is tried once."""
         attached = {got["labels"]["tui.term"] for got in linked.values()}
         plain = {}
         for p in panes:
             term = p["terminal_id"]
-            if term in attached or term in self.revived or os.path.exists(f"{OFF_DIR}/{term}"):
-                continue
-            info = (herdr("pane", "process-info", "--pane", p["pane_id"]) or {}).get("process_info") or {}
-            fg = info.get("foreground_processes") or []
-            if len(fg) != 1 or fg[0].get("pid") != info.get("shell_pid") or not fg[0].get("name", "").endswith("zsh"):
+            if term in attached or term in self.mirrored or os.path.exists(f"{OFF_DIR}/{term}"):
                 continue
             plain[term] = self.plain.get(term, 0) + 1
-            if plain[term] >= GONE_POLLS:  # not a new pane whose hook is still running
-                print(f"herdr-sync: attaching plain shell in pane {p['pane_id']}", file=sys.stderr, flush=True)
-                run("herdr", "pane", "send-keys", p["pane_id"], "ctrl+u")
-                run("herdr", "pane", "send-text", p["pane_id"], "exec zsh")
-                run("herdr", "pane", "send-keys", p["pane_id"], "enter")
-                self.revived.add(term)
+            if plain[term] < GONE_POLLS:  # a new pane whose hook is still attaching it
+                continue
+            info = (herdr("pane", "process-info", "--pane", p["pane_id"]) or {}).get("process_info") or {}
+            if any(f.get("argv0") == "hc" or f.get("name") == "herdr-core" for f in info.get("foreground_processes") or []):
+                continue
+            self.mirrored.add(term)
+            print(f"herdr-sync: mirroring pane {p['pane_id']} into the app", file=sys.stderr, flush=True)
+            run(HC, "run", "--json", "--bg", "--no-parent", "--cwd", p.get("cwd") or HOME,
+                "--label", f"herdr.space={self.map.gui('spaces', p['workspace_id'])}",
+                "--label", f"herdr.tab={self.map.gui('tabs', p['tab_id'])}",
+                "--label", f"tui.term={term}", "--label", "tui.mirror=1",
+                "--", HERDR, "terminal", "attach", term)
         self.plain = plain
 
     def place(self, address, labels, pane, panes, nodes, live_ws, live_tabs):
