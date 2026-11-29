@@ -680,12 +680,16 @@ class Watch:
 def watch():
     os.makedirs(STATE_DIR, exist_ok=True)
     try:
-        os.kill(int(open(PIDFILE).read()), 0)
-        sys.exit("herdr-sync watch is already running")
+        pid = int(open(PIDFILE).read())
+        if pid != os.getpid():  # our own pid: this watch restarted itself with new code
+            os.kill(pid, 0)
+            sys.exit("herdr-sync watch is already running")
     except (OSError, ValueError):
         pass
     open(PIDFILE, "w").write(str(os.getpid()))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    me = os.path.realpath(__file__)
+    code = os.stat(me).st_mtime
     w = Watch()
     try:
         while True:
@@ -695,6 +699,16 @@ def watch():
                 traceback.print_exc()
                 sys.stderr.flush()
             time.sleep(INTERVAL)
+            if os.stat(me).st_mtime != code:
+                # start_watch leaves a running watch alone, so take up new code here. Keep
+                # running this one while the new file doesn't compile (half saved, or broken).
+                code = os.stat(me).st_mtime
+                try:
+                    compile(open(me).read(), me, "exec")
+                except (OSError, SyntaxError, ValueError):
+                    continue
+                print("herdr-sync: restarting with the new code", file=sys.stderr, flush=True)
+                os.execv(sys.executable, [sys.executable, me, "watch"])
     finally:
         if open(PIDFILE).read() == str(os.getpid()):
             os.remove(PIDFILE)
