@@ -5,6 +5,7 @@ MULTI_AGENT_SKILLS_VERSION=1.9.0
 HERDR_SKILL_SOURCE=https://github.com/herdrdev/herdr/tree/master/skills/herdr
 ARCHIFY_SOURCE=https://github.com/tt-a1i/archify/tree/main/archify
 ANTHROPIC_SKILLS_SOURCE=https://github.com/anthropics/skills/tree/main/skills
+GRILL_SKILLS_SOURCE=https://github.com/mattpocock/skills/tree/main/skills/productivity
 SUPERPOWERS_SKILLS_SOURCE=https://github.com/obra/superpowers/tree/main/skills
 COMPOUND_SKILLS_SOURCE=https://github.com/EveryInc/compound-engineering-plugin/tree/main/skills
 COMPOUND_REPOSITORY=EveryInc/compound-engineering-plugin

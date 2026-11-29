@@ -149,6 +149,10 @@ install_antigravity_skills() {
     DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$ANTHROPIC_SKILLS_SOURCE" --skill '*' "${flags[@]}"
     skills_synced skill-creator
   fi
+  if skills_outdated grill-me "$GRILL_SKILLS_SOURCE" antigravity; then
+    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$GRILL_SKILLS_SOURCE" --skill grill-me --skill grilling "${flags[@]}"
+    skills_synced grill-me
+  fi
   # using-superpowers stands for the whole Superpowers collection.
   if skills_outdated using-superpowers "$SUPERPOWERS_SKILLS_SOURCE" antigravity; then
     DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$SUPERPOWERS_SKILLS_SOURCE" --skill '*' "${flags[@]}"
@@ -208,6 +212,11 @@ fi
 if skills_outdated skill-creator "$ANTHROPIC_SKILLS_SOURCE" "${skill_agents[@]}"; then
   DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$ANTHROPIC_SKILLS_SOURCE" --skill '*' --global --agent "${outdated_agents[@]}" --yes
   skills_synced skill-creator
+fi
+# /grill-me runs only when typed; it hands off to grilling, which holds the interview rules.
+if skills_outdated grill-me "$GRILL_SKILLS_SOURCE" "${skill_agents[@]}"; then
+  DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$GRILL_SKILLS_SOURCE" --skill grill-me --skill grilling --global --agent "${outdated_agents[@]}" --yes
+  skills_synced grill-me
 fi
 
 # Prints the installed plugin IDs named $1 from a plugin list JSON on stdin.
