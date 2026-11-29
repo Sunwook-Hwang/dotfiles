@@ -1,13 +1,20 @@
 # Public sources for agent tools and skills.
-SKILLS_VERSION=1.7.4
-MULTI_AGENT_SKILLS_VERSION=1.9.0
-# Skill sources follow their upstream branch; reruns update only what changed.
-HERDR_SKILL_SOURCE=https://github.com/herdrdev/herdr/tree/master/skills/herdr
-ARCHIFY_SOURCE=https://github.com/tt-a1i/archify/tree/main/archify
-ANTHROPIC_SKILLS_SOURCE=https://github.com/anthropics/skills/tree/main/skills
-GRILL_SKILLS_SOURCE=https://github.com/mattpocock/skills/tree/main/skills/productivity
-SUPERPOWERS_SKILLS_SOURCE=https://github.com/obra/superpowers/tree/main/skills
-COMPOUND_SKILLS_SOURCE=https://github.com/EveryInc/compound-engineering-plugin/tree/main/skills
+SKILLS_VERSION=1.9.0
+# Skills to install: "<marker skill> <agents> <source> [skill...]".
+# <agents> is "all" or a comma list of codex, claude-code and antigravity; agents left out
+# get the same tools as a plugin. The marker skill's folder shows the entry is installed.
+# Without [skill...] every skill in the source is installed. A source that is a Claude
+# agent file (/blob/...md) is turned into a skill of the same name at install time.
+# Sources follow their upstream branch; reruns update only what changed.
+AGENT_SKILLS=(
+  "herdr all https://github.com/herdrdev/herdr/tree/master/skills/herdr herdr"
+  "archify all https://github.com/tt-a1i/archify/tree/main/archify"
+  "skill-creator all https://github.com/anthropics/skills/tree/main/skills *"
+  "grill-me all https://github.com/mattpocock/skills/tree/main/skills/productivity grill-me grilling"
+  "using-superpowers antigravity https://github.com/obra/superpowers/tree/main/skills *"
+  "ce-compound antigravity https://github.com/EveryInc/compound-engineering-plugin/tree/main/skills *"
+  "code-simplifier codex,antigravity https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-simplifier/agents/code-simplifier.md"
+)
 COMPOUND_REPOSITORY=EveryInc/compound-engineering-plugin
 PSTACK_REPOSITORY=michael-denyer/pstack-claude
 PSTACK_PLUGIN=pstack@pstack-claude

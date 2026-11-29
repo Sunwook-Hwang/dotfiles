@@ -65,7 +65,7 @@ description optimization step requires the Claude CLI.
 | [Anthropic skills](https://github.com/anthropics/skills) | All 19 official skills through the Skills CLI, including `webapp-testing`, document tools, frontend design, MCP building, and Claude API guidance |
 | [Superpowers](https://github.com/obra/superpowers) | Official Codex / Claude plugin marketplaces (preserving marketplace and enabled state); full skill collection in `~/.gemini/config/skills/` for Antigravity |
 | [pstack](https://github.com/michael-denyer/pstack-claude) | Poteto's skill stack, ported from Cursor; native Codex / Claude Code plugin from the `pstack-claude` marketplace; native Antigravity plugin installed with `agy plugin install` from a fresh clone |
-| [Code Simplifier](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier) | Official Claude plugin; the existing Codex skill adaptation is preserved in `skills/code-simplifier/SKILL.md` and installed into the Codex and Antigravity skills directories |
+| [Code Simplifier](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier) | Official Claude plugin; for Codex and Antigravity the installer downloads the plugin's agent file and installs it as a skill of the same name |
 
 The old `gsd-build/get-shit-done` repository redirects to GSD Core, and
 `get-shit-done-cc` is deprecated. The installer uses the maintained successor.
@@ -74,7 +74,10 @@ Both `./mac_setup.sh base` and `./mac_setup.sh update` install npm's current
 `latest` GSD release for Claude Code and Codex in a single installer run.
 Explicit `--claude` and `--codex` agent-tool installs update only the selected runtimes.
 
-Package selectors and sources are recorded in [sources.sh](sources.sh). Nothing
+The skills to install are one list, `AGENT_SKILLS` in [agent_tools.sh](../source/agent_tools.sh):
+each entry names its upstream source and which agents get it as a skill. Agents
+left out of an entry get the same tools as a plugin. Plugin and package sources
+are recorded in the same file. Nothing
 is pinned to a revision: a rerun installs what is missing, updates what is
 installed to the latest upstream version, and leaves current tools alone.
 Skills are downloaded again only when their upstream branch has a new commit;
@@ -88,9 +91,8 @@ sign-in, the installer gets Superpowers from its author's public Git marketplace
 and pstack are reinstalled for Codex only when their marketplace has a new
 commit. The Antigravity pstack plugin is reinstalled only when upstream has a new commit.
 GSD is reinstalled only when npm has a newer release than the installed one.
-Code Simplifier follows the official Claude marketplace version; the Codex
-adaptation is versioned in this repository. An identical installed skill is kept;
-a different copy is backed up before replacement.
+Code Simplifier follows the official Claude marketplace version, as a plugin for
+Claude Code and as a skill converted from the same agent file for Codex and Antigravity.
 `install_dotfiles.sh` only links the existing agent guidance. macOS full setup
 also runs this online installer; `link` and `unlink` do not download agent tools.
 Linux setup installs the Claude CLI but leaves agent-tool installation separate.

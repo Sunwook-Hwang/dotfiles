@@ -3,7 +3,7 @@
 set -euo pipefail
 
 CURDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$CURDIR/agents/sources.sh"
+source "$CURDIR/source/agent_tools.sh"
 export PATH="$HOME/.local/bin:$HOME/.gemini/bin:$PATH"
 
 install_codex=false
@@ -101,7 +101,9 @@ skills_state="${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles-agent-tools/skills"
 skills_outdated() {
   local name=$1 source=$2 agent dir
   shift 2
-  local repository=${source%%/tree/*} branch=${source#*/tree/}
+  local kind=tree
+  [[ "$source" != */blob/* ]] || kind=blob
+  local repository=${source%%/$kind/*} branch=${source#*/$kind/}
   skills_commit=$(git ls-remote "$repository" "refs/heads/${branch%%/*}" | cut -f1)
   [[ -n "$skills_commit" ]] || { echo "Could not read the latest commit of $repository." >&2; exit 1; }
   outdated_agents=()
@@ -129,43 +131,48 @@ skills_synced() {
   done
 }
 
-install_herdr_skill() {
-  if skills_outdated herdr "$HERDR_SKILL_SOURCE" "$@"; then
-    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$HERDR_SKILL_SOURCE" --skill herdr --global --agent "${outdated_agents[@]}" --yes
-    skills_synced herdr
-  fi
+# Installs the AGENT_SKILLS entries that one of the given agents lacks or has from an
+# older upstream commit. Usage: install_skills AGENT...
+install_skills() {
+  local entry marker targets source rest agent skill src tmp
+  local -a selectors wanted args shared copied
+  for entry in "${AGENT_SKILLS[@]}"; do
+    read -r marker targets source rest <<<"$entry"
+    read -ra selectors <<<"$rest"
+    wanted=()
+    for agent in "$@"; do
+      [[ "$targets" == all || ",$targets," == *",$agent,"* ]] && wanted+=("$agent")
+    done
+    [[ "${#wanted[@]}" -gt 0 ]] || continue
+    skills_outdated "$marker" "$source" "${wanted[@]}" || continue
+    src=$source tmp=""
+    if [[ "$source" == */blob/*.md ]]; then
+      # A Claude agent file becomes a skill: same name, description and body, minus its model.
+      tmp=$(mktemp -d)
+      mkdir "$tmp/$marker"
+      curl -fsSL "$(sed -E 's#^https://github.com/([^/]+/[^/]+)/blob/#https://raw.githubusercontent.com/\1/#' <<<"$source")" |
+        awk '/^---$/ { fences++ } !(fences == 1 && /^model:/)' >"$tmp/$marker/SKILL.md"
+      src="$tmp/$marker"
+    fi
+    args=()
+    for skill in ${selectors[@]+"${selectors[@]}"}; do args+=(--skill "$skill"); done
+    shared=() copied=()
+    for agent in "${outdated_agents[@]}"; do
+      if [[ "$agent" == antigravity ]]; then copied+=(antigravity); else shared+=("$agent"); fi
+    done
+    # Antigravity reads ~/.gemini/config/skills, outside the shared ~/.agents store, so it gets copies.
+    if [[ "${#shared[@]}" -gt 0 ]]; then
+      DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$src" ${args[@]+"${args[@]}"} --global --agent "${shared[@]}" --yes
+    fi
+    if [[ "${#copied[@]}" -gt 0 ]]; then
+      DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$src" ${args[@]+"${args[@]}"} --global --agent antigravity --copy --yes
+    fi
+    [[ -z "$tmp" ]] || rm -rf "$tmp"
+    skills_synced "$marker"
+  done
 }
 
-install_antigravity_skills() {
-  # Use a version that supports Antigravity's current global skills directory.
-  local flags=(--global --agent antigravity --copy --yes)
-  local simplifier="$CURDIR/agents/skills/code-simplifier"
-  if skills_outdated archify "$ARCHIFY_SOURCE" antigravity; then
-    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$ARCHIFY_SOURCE" "${flags[@]}"
-    skills_synced archify
-  fi
-  # skill-creator stands for the whole Anthropic collection.
-  if skills_outdated skill-creator "$ANTHROPIC_SKILLS_SOURCE" antigravity; then
-    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$ANTHROPIC_SKILLS_SOURCE" --skill '*' "${flags[@]}"
-    skills_synced skill-creator
-  fi
-  if skills_outdated grill-me "$GRILL_SKILLS_SOURCE" antigravity; then
-    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$GRILL_SKILLS_SOURCE" --skill grill-me --skill grilling "${flags[@]}"
-    skills_synced grill-me
-  fi
-  # using-superpowers stands for the whole Superpowers collection.
-  if skills_outdated using-superpowers "$SUPERPOWERS_SKILLS_SOURCE" antigravity; then
-    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$SUPERPOWERS_SKILLS_SOURCE" --skill '*' "${flags[@]}"
-    skills_synced using-superpowers
-  fi
-  # ce-compound stands for the whole Compound Engineering collection.
-  if skills_outdated ce-compound "$COMPOUND_SKILLS_SOURCE" antigravity; then
-    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$COMPOUND_SKILLS_SOURCE" --skill '*' "${flags[@]}"
-    skills_synced ce-compound
-  fi
-  if ! cmp -s "$simplifier/SKILL.md" "$HOME/.gemini/config/skills/code-simplifier/SKILL.md"; then
-    DISABLE_TELEMETRY=1 npx --yes "skills@$MULTI_AGENT_SKILLS_VERSION" add "$simplifier" "${flags[@]}"
-  fi
+install_antigravity_pstack() {
   # agy installs plugins only from a local directory, so install from a fresh clone.
   pstack_commit=$(git ls-remote "https://github.com/$PSTACK_REPOSITORY" HEAD | cut -f1)
   [[ -n "$pstack_commit" ]] || { echo "Could not read the latest commit of $PSTACK_REPOSITORY." >&2; exit 1; }
@@ -187,9 +194,9 @@ install_antigravity_skills() {
 node -e 'if (Number(process.versions.node.split(".")[0]) < 24) { console.error("GSD Core requires Node.js 24 or newer."); process.exit(1); }'
 
 if "$install_antigravity" && ! "$install_codex" && ! "$install_claude"; then
-  install_herdr_skill antigravity
+  install_skills antigravity
   install_gsd --antigravity
-  install_antigravity_skills
+  install_antigravity_pstack
   exit 0
 fi
 
@@ -200,24 +207,8 @@ for runtime in "${runtimes[@]}"; do
   command -v "$executable" >/dev/null 2>&1 || { echo "$runtime CLI not found: $executable. Install it or select the other runtime." >&2; exit 1; }
 done
 
-herdr_agents=("${skill_agents[@]}")
-if [[ "$#" -eq 0 ]] || "$install_antigravity"; then herdr_agents+=(antigravity); fi
-install_herdr_skill "${herdr_agents[@]}"
-
-if skills_outdated archify "$ARCHIFY_SOURCE" "${skill_agents[@]}"; then
-  DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$ARCHIFY_SOURCE" --global --agent "${outdated_agents[@]}" --yes
-  skills_synced archify
-fi
-# skill-creator stands for the whole Anthropic collection.
-if skills_outdated skill-creator "$ANTHROPIC_SKILLS_SOURCE" "${skill_agents[@]}"; then
-  DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$ANTHROPIC_SKILLS_SOURCE" --skill '*' --global --agent "${outdated_agents[@]}" --yes
-  skills_synced skill-creator
-fi
-# /grill-me runs only when typed; it hands off to grilling, which holds the interview rules.
-if skills_outdated grill-me "$GRILL_SKILLS_SOURCE" "${skill_agents[@]}"; then
-  DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$GRILL_SKILLS_SOURCE" --skill grill-me --skill grilling --global --agent "${outdated_agents[@]}" --yes
-  skills_synced grill-me
-fi
+if "$install_antigravity"; then skill_agents+=(antigravity); fi
+install_skills "${skill_agents[@]}"
 
 # Prints the installed plugin IDs named $1 from a plugin list JSON on stdin.
 installed_plugins() {
@@ -247,14 +238,11 @@ claude_plugin() {
 
 for runtime in "${runtimes[@]}"; do
   if [[ "$runtime" == codex ]]; then
-    skill_dir="${CODEX_HOME:-$HOME/.codex}/skills/code-simplifier"
-    skill_source="$CURDIR/agents/skills/code-simplifier/SKILL.md"
-    if ! cmp -s "$skill_source" "$skill_dir/SKILL.md"; then
-      if [[ -e "$skill_dir/SKILL.md" ]]; then
-        backup_setting codex/code-simplifier "$skill_dir/SKILL.md"
-      fi
-      mkdir -p "$skill_dir"
-      cp "$skill_source" "$skill_dir/SKILL.md"
+    # Older runs copied Code Simplifier here; it now comes from AGENT_SKILLS in ~/.agents/skills.
+    old_simplifier="${CODEX_HOME:-$HOME/.codex}/skills/code-simplifier"
+    if [[ -e "$old_simplifier/SKILL.md" ]]; then
+      backup_setting codex/code-simplifier "$old_simplifier/SKILL.md"
+      rm -rf "$old_simplifier"
     fi
     # Codex has no plugin update command; its remote marketplace copy is kept.
     plugins=$("$CODEX_BIN" plugin list --json)
@@ -325,7 +313,7 @@ if "$install_antigravity"; then gsd_runtimes+=(antigravity); fi
 install_gsd "${gsd_runtimes[@]/#/--}"
 
 if "$install_antigravity"; then
-  install_antigravity_skills
+  install_antigravity_pstack
 fi
 echo "Agent tools installed."
 echo "Start a new Codex or Claude Code session to load the new tools."

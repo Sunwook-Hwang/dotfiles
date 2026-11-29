@@ -16,7 +16,7 @@ with restricted network access and limited resources.
 - `ghostty`, `herdr`: terminal and multiplexer settings. Setup also
   installs the [reviewr](https://github.com/persiyanov/herdr-reviewr) Herdr
   plugin (`Ctrl+A` then `Shift+R` toggles it).
-- `claude`, `codex`: coding-agent guidance; [agent tools](agents/README.md)
+- `claude`, `codex`: coding-agent guidance; [agent tools](docs/agent-tools.md)
   include Archify, Compound Engineering, Karpathy guidelines, GSD Core,
   Anthropic's official skills, Superpowers, Code Simplifier and pstack.
 - `tools`: the `dotformat` command and shared project formatting rules.
