@@ -4,13 +4,15 @@
 Every pane on both sides is one herdr-core (hc) terminal. A TUI pane runs
 `hc attach <terminal>`, and the terminal's herdr.space/herdr.tab labels put it in
 the app's matching space and tab. The zsh hook calls `herdr-sync pane` in each new
-TUI shell and attaches to the terminal it prints.
+TUI shell and runs `herdr-sync attach` on the terminal it prints, which attaches again
+after a herdr-core restart.
 
 `herdr-sync watch` keeps both sides in step, whichever side changed:
 - a terminal opened in the app gets a TUI pane in the matching workspace and tab;
 - a pane moved on one side moves on the other, and each tab's split layout follows;
 - workspace/space and tab names follow the side that renamed them last;
-- closing a pane in the TUI ends its terminal (closing it in the app ends the pane);
+- closing a pane in the app ends the TUI pane; a TUI pane that is gone never ends its terminal
+  (a herdr-core restart closes them all at once): the terminal gets a new pane instead;
 - each terminal's agent status is reported on its TUI pane;
 - each machine added to the TUI (`herdr machine add`) is added to herdr-core too, so the
   app shows its terminals; that machine's own herdr-sync keeps its TUI and terminals in step.
@@ -41,6 +43,7 @@ ATTACH_ENV = "HERDR_SYNC_ATTACH"  # set on TUI panes made for an app terminal
 INTERVAL = 1.0
 GONE_POLLS = 3  # a pane missing this many polls in a row is closed, not a hiccup
 PENDING_S = 20  # how long a new TUI pane gets to attach before we make another
+ATTACH_WAIT_S = 30  # how long `herdr-sync attach` waits for a restarting herdr-core
 AGENTS = {"claude-code": "claude"}
 SAME = 0.04  # layout weights this close count as the same
 STATES = {"working": "working", "blocked": "blocked", "done": "idle", "idle": "idle"}
@@ -241,6 +244,23 @@ def pane_command():
     start_watch()
 
 
+def attach_command(address):
+    """Attach this TUI pane to its hc terminal until the terminal's program ends.
+
+    `hc attach` also returns when herdr-core restarts (an update) with the program still
+    running: wait for the core to answer and attach again, so the pane stays."""
+    while True:
+        subprocess.run([HC, "attach", address])
+        for _ in range(ATTACH_WAIT_S * 2):
+            got = run(HC, "get", address)
+            if got is not None:
+                break
+            time.sleep(0.5)
+        if (got or {}).get("state") != "live":
+            return
+        time.sleep(0.5)
+
+
 def off_command():
     """Mark this TUI pane's shell as opted out (HERDR_SYNC_OFF), so watch leaves it plain."""
     info = (herdr("pane", "get", os.environ["HERDR_PANE_ID"]) or {}).get("pane")
@@ -315,10 +335,17 @@ class Watch:
         for address, got in linked.items():
             pane = by_term.get(got["labels"]["tui.term"])
             if not pane:
+                # A gone pane doesn't mean a closed terminal: a herdr-core restart ends every
+                # `hc attach` at once while the programs run on. Only a mirror, which holds no
+                # work, ends here; any other terminal is unlinked, so it gets a new pane.
                 self.missing[address] = self.missing.get(address, 0) + 1
                 if self.missing[address] >= GONE_POLLS:
-                    run(HC, "kill", address)
-                    run(HC, "rm", address)
+                    if "tui.mirror" in got["labels"]:
+                        run(HC, "kill", address)
+                        run(HC, "rm", address)
+                    else:
+                        run(HC, "label", address, "tui.term=")
+                    self.missing.pop(address, None)
                 continue
             self.missing.pop(address, None)
             self.pending.pop(address, None)
@@ -612,7 +639,9 @@ if __name__ == "__main__":
         pane_command()
     elif command == "watch":
         watch()
+    elif command == "attach" and len(sys.argv) == 3:
+        attach_command(sys.argv[2])
     elif command == "off":
         off_command()
     else:
-        sys.exit("usage: herdr-sync pane | watch | off")
+        sys.exit("usage: herdr-sync pane | attach <terminal> | watch | off")

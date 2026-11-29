@@ -14,7 +14,7 @@ export PATH=$HOME/.local/bin:$PATH
 # or set HERDR_SYNC_OFF=1 for a plain TUI shell.
 if [[ -o interactive && -n ${HERDR_PANE_ID-} && -z ${HC_TERMINAL_ID-} && -z ${HERDR_SYNC_OFF-} && -x $HOME/.local/bin/hc ]] &&
   command -v herdr-sync >/dev/null && _herdr_sync_t=$(herdr-sync pane 2>/dev/null) && [[ -n $_herdr_sync_t ]]; then
-  exec "$HOME/.local/bin/hc" attach "$_herdr_sync_t"
+  exec herdr-sync attach "$_herdr_sync_t"  # attaches again after a herdr-core restart
 elif [[ -o interactive && -n ${HERDR_PANE_ID-} && -n ${HERDR_SYNC_OFF-} ]] && command -v herdr-sync >/dev/null; then
   herdr-sync off &>/dev/null &!  # so herdr-sync watch doesn't attach this shell
 fi
