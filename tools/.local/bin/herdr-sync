@@ -52,6 +52,13 @@ def run(*argv):
         return None
 
 
+def local_terminals():
+    """This Mac's hc terminals; None if hc is down. Another machine's (`hc machine add`) are
+    "<machine>/<address>" and belong to that machine's own TUI and herdr-sync."""
+    r = run(HC, "ls", "--json")
+    return None if r is None else [t for t in r.get("terminals", []) if "/" not in t["address"]]
+
+
 def herdr(*args):
     r = run("herdr", *args)
     return None if r is None else r.get("result", {})
@@ -212,7 +219,7 @@ def pane_command():
             sys.exit(1)
         print(target)
     else:
-        for t in (run(HC, "ls", "--json") or {}).get("terminals", []):
+        for t in local_terminals() or []:
             got = run(HC, "get", t["address"]) or {}
             if got.get("labels", {}).get("tui.term") == term and got.get("state") == "live":
                 print(t["address"])
@@ -273,7 +280,7 @@ class Watch:
         panes = herdr("pane", "list")
         workspaces = herdr("workspace", "list")
         tabs = herdr("tab", "list")
-        terminals = run(HC, "ls", "--json")
+        terminals = local_terminals()
         doc = core("doc.get", name="herdr-app")
         if None in (panes, workspaces, tabs, terminals) or not isinstance((doc or {}).get("value"), dict):
             return  # the TUI or core is down: change nothing
@@ -285,7 +292,7 @@ class Watch:
         by_term = {p["terminal_id"]: p for p in panes}
 
         linked, unlinked = {}, {}
-        for t in terminals["terminals"]:
+        for t in terminals:
             got = run(HC, "get", t["address"]) or {}
             labels = got.get("labels", {})
             if got.get("state") != "live":
