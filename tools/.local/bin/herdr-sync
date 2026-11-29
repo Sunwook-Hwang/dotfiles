@@ -1,0 +1,528 @@
+#!/usr/bin/env python3
+"""Keep the Herdr TUI and the Herdr app (and so the phone app) showing the same work.
+
+Every pane on both sides is one herdr-core (hc) terminal. A TUI pane runs
+`hc attach <terminal>`, and the terminal's herdr.space/herdr.tab labels put it in
+the app's matching space and tab. The zsh hook calls `herdr-sync pane` in each new
+TUI shell and attaches to the terminal it prints.
+
+`herdr-sync watch` keeps both sides in step, whichever side changed:
+- a terminal opened in the app gets a TUI pane in the matching workspace and tab;
+- a pane moved on one side moves on the other, and each tab's split layout follows;
+- workspace/space and tab names follow the side that renamed them last;
+- closing a pane in the TUI ends its terminal (closing it in the app ends the pane);
+- each terminal's agent status is reported on its TUI pane.
+Plugins are not synced: each side keeps its own. The app side is read and written
+through herdr-core's "herdr-app" document, so this works with the app closed.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import traceback
+import uuid
+
+HOME = os.path.expanduser("~")
+HC = f"{HOME}/.local/bin/hc"
+STATE_DIR = f"{HOME}/.local/state/herdr-sync"
+PIDFILE = f"{STATE_DIR}/watch.pid"
+MAPFILE = f"{STATE_DIR}/map.json"
+SOURCE = "herdr-sync"
+ATTACH_ENV = "HERDR_SYNC_ATTACH"  # set on TUI panes made for an app terminal
+INTERVAL = 1.0
+GONE_POLLS = 3  # a pane missing this many polls in a row is closed, not a hiccup
+PENDING_S = 20  # how long a new TUI pane gets to attach before we make another
+AGENTS = {"claude-code": "claude"}
+SAME = 0.04  # layout weights this close count as the same
+STATES = {"working": "working", "blocked": "blocked", "done": "idle", "idle": "idle"}
+
+
+def run(*argv):
+    out = subprocess.run(argv, capture_output=True, text=True)
+    if out.returncode != 0:
+        return None
+    try:
+        return json.loads(out.stdout) if out.stdout.strip() else {}
+    except ValueError:
+        return None
+
+
+def herdr(*args):
+    r = run("herdr", *args)
+    return None if r is None else r.get("result", {})
+
+
+def core(method, **params):
+    """Call the herdr-core API; None on any failure (a doc.set version conflict too)."""
+    msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n"
+    try:
+        out = subprocess.run([HC, "connect"], input=msg, capture_output=True, text=True, timeout=10).stdout
+        return json.loads(out.splitlines()[0]).get("result")
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return None
+
+
+# A layout is a terminal address (one pane), or (direction, ((weight, layout), ...)) with
+# direction "row" (side by side) or "column" (stacked) and weights summing to 1.
+
+def split(direction, children):
+    """A split with its weights summed to 1 and same-direction children merged in."""
+    total = sum(w for w, _ in children) or 1
+    flat = []
+    for w, c in children:
+        if isinstance(c, tuple) and c[0] == direction:
+            flat += [(w / total * cw, cc) for cw, cc in c[1]]
+        else:
+            flat.append((w / total, c))
+    return (direction, tuple(flat))
+
+
+def app_layout(node):
+    """An app tab tree as a layout, or None if it holds something other than terminals."""
+    if node.get("type") == "block":
+        return (node.get("content") or {}).get("terminal")
+    kids = [(n.get("size", {}).get("weight", 1.0), app_layout(n)) for n in node.get("children", [])]
+    if not kids or any(k is None for _, k in kids):
+        return None
+    return kids[0][1] if len(kids) == 1 else split(node["type"], kids)
+
+
+def tui_layout(rects):
+    """A TUI tab's layout from its panes' rectangles {address: rect}, cutting along full lines."""
+    def build(items):
+        if len(items) == 1:
+            return items[0][0]
+        for direction, lo, size in (("row", "x", "width"), ("column", "y", "height")):
+            groups, end = [], None
+            for item in sorted(items, key=lambda i: i[1][lo]):
+                start, stop = item[1][lo], item[1][lo] + item[1][size]
+                if groups and start < end:
+                    groups[-1].append(item)
+                    end = max(end, stop)
+                else:
+                    groups.append([item])
+                    end = stop
+            if len(groups) > 1:
+                kids = []
+                for g in groups:
+                    extent = max(i[1][lo] + i[1][size] for i in g) - min(i[1][lo] for i in g)
+                    sub = build(g)
+                    if sub is None:
+                        return None
+                    kids.append((extent, sub))
+                return split(direction, kids)
+        return None
+    return build(list(rects.items()))
+
+
+def same(a, b):
+    if isinstance(a, str) or isinstance(b, str):
+        return a == b
+    return a[0] == b[0] and len(a[1]) == len(b[1]) and all(
+        abs(wa - wb) <= SAME and same(ca, cb) for (wa, ca), (wb, cb) in zip(a[1], b[1]))
+
+
+def leaves(layout):
+    return [layout] if isinstance(layout, str) else [t for _, c in layout[1] for t in leaves(c)]
+
+
+def app_tree(layout, blocks, root_id=None):
+    """An app tab tree for a layout, reusing each terminal's existing block."""
+    if isinstance(layout, str):
+        node = dict(blocks[layout])
+        node.pop("size", None)
+        return node
+    children = []
+    for w, c in layout[1]:
+        child = app_tree(c, blocks)
+        child["size"] = {"weight": round(w, 4)}
+        children.append(child)
+    return {"children": children, "id": root_id or "s" + uuid.uuid4().hex, "type": layout[0]}
+
+
+def app_blocks(node, out):
+    if node.get("type") == "block":
+        out[(node.get("content") or {}).get("terminal")] = node
+    for n in node.get("children", []):
+        app_blocks(n, out)
+    return out
+
+
+class Map:
+    """TUI workspace/tab ids <-> app space/tab ids, and the names last synced.
+
+    A TUI workspace or tab with no entry has the app id "tui-<id>"."""
+
+    def __init__(self):
+        try:
+            self.d = json.load(open(MAPFILE))
+        except (OSError, ValueError):
+            self.d = {}
+        for k in ("spaces", "tabs", "names"):
+            self.d.setdefault(k, {})
+
+    def save(self):
+        os.makedirs(STATE_DIR, exist_ok=True)
+        json.dump(self.d, open(MAPFILE, "w"), indent=1)
+
+    def gui(self, kind, tui):
+        return self.d[kind].get(tui) or "tui-" + tui.replace(":", "-")
+
+    def tui(self, kind, gui, live):
+        for t, g in self.d[kind].items():
+            if g == gui and t in live:
+                return t
+        if gui.startswith("tui-"):
+            t = gui[4:]
+            if kind == "tabs":
+                t = ":".join(t.rsplit("-", 1))
+            if t in live and t not in self.d[kind]:
+                return t
+        return None
+
+    def link(self, kind, tui, gui):
+        if self.gui(kind, tui) != gui:
+            self.d[kind][tui] = gui
+            self.save()
+
+    def prune(self, live_ws, live_tabs):
+        before = json.dumps(self.d)
+        self.d["spaces"] = {k: v for k, v in self.d["spaces"].items() if k in live_ws}
+        self.d["tabs"] = {k: v for k, v in self.d["tabs"].items() if k in live_tabs}
+        self.d["names"] = {k: v for k, v in self.d["names"].items() if k.split(" ", 1)[1] in live_ws | live_tabs}
+        if json.dumps(self.d) != before:
+            self.save()
+
+
+def pane_command():
+    """Print the hc terminal for this TUI pane, starting one if needed."""
+    pane = os.environ["HERDR_PANE_ID"]
+    info = (herdr("pane", "get", pane) or {}).get("pane")
+    if not info:
+        sys.exit(1)
+    term = info["terminal_id"]
+    target = os.environ.get(ATTACH_ENV)
+    if target:
+        if run(HC, "label", target, f"tui.term={term}") is None:
+            sys.exit(1)
+        print(target)
+    else:
+        for t in (run(HC, "ls", "--json") or {}).get("terminals", []):
+            got = run(HC, "get", t["address"]) or {}
+            if got.get("labels", {}).get("tui.term") == term and got.get("state") == "live":
+                print(t["address"])
+                break
+        else:
+            m = Map()
+            made = run(HC, "run", "--json", "--bg", "--keep", "--no-parent", "--cwd", os.getcwd(),
+                       "--label", f"herdr.space={m.gui('spaces', info['workspace_id'])}",
+                       "--label", f"herdr.tab={m.gui('tabs', info['tab_id'])}",
+                       "--label", f"tui.term={term}",
+                       "--", os.environ.get("SHELL", "zsh"), "-l")
+            if not made or "address" not in made:
+                sys.exit(1)
+            print(made["address"])
+    start_watch()
+
+
+def start_watch():
+    try:
+        os.kill(int(open(PIDFILE).read()), 0)
+        return
+    except (OSError, ValueError):
+        pass
+    os.makedirs(STATE_DIR, exist_ok=True)
+    log = open(f"{STATE_DIR}/watch.log", "a")
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "watch"], stdin=subprocess.DEVNULL,
+                     stdout=log, stderr=log, start_new_session=True)
+
+
+def app_names(doc):
+    """The app's {space or tab id: its node} from the "herdr-app" document."""
+    spaces = doc["value"].get("spaces", [])
+    return {n["id"]: n for s in spaces for n in [s, *s.get("tabs", [])]}
+
+
+class Watch:
+    def __init__(self):
+        self.map = Map()
+        self.where = {}     # hc address -> (workspace, tab, space, app tab) last in step
+        self.missing = {}   # hc address -> polls its pane has been missing
+        self.reported = {}  # TUI pane -> (agent, state) last reported
+        self.pending = {}   # hc address -> when we made a TUI pane for it
+        self.layouts = {}   # TUI tab -> (TUI layout, app layout) last in step
+        self.settle = set() # TUI tabs just rearranged: take what they show as in step
+        self.lead = {}      # TUI tab -> side whose layout wins when both changed
+
+    def tick(self):
+        panes = herdr("pane", "list")
+        workspaces = herdr("workspace", "list")
+        tabs = herdr("tab", "list")
+        terminals = run(HC, "ls", "--json")
+        doc = core("doc.get", name="herdr-app")
+        if None in (panes, workspaces, tabs, terminals) or not isinstance((doc or {}).get("value"), dict):
+            return  # the TUI or core is down: change nothing
+        panes, workspaces, tabs = panes["panes"], workspaces["workspaces"], tabs["tabs"]
+        live_ws = {w["workspace_id"] for w in workspaces}
+        live_tabs = {t["tab_id"] for t in tabs}
+        self.map.prune(live_ws, live_tabs)
+        nodes = app_names(doc)
+        by_term = {p["terminal_id"]: p for p in panes}
+
+        linked, unlinked = {}, {}
+        for t in terminals["terminals"]:
+            got = run(HC, "get", t["address"]) or {}
+            labels = got.get("labels", {})
+            if got.get("state") != "live":
+                continue
+            if "tui.term" in labels:
+                linked[t["address"]] = got
+            elif "herdr.space" in labels and "herdr.tab" in labels:
+                unlinked[t["address"]] = got
+
+        seen_panes = set()
+        for address, got in linked.items():
+            pane = by_term.get(got["labels"]["tui.term"])
+            if not pane:
+                self.missing[address] = self.missing.get(address, 0) + 1
+                if self.missing[address] >= GONE_POLLS:
+                    run(HC, "kill", address)
+                    run(HC, "rm", address)
+                continue
+            self.missing.pop(address, None)
+            self.pending.pop(address, None)
+            seen_panes.add(pane["pane_id"])
+            self.place(address, got["labels"], pane, panes, nodes, live_ws, live_tabs)
+            self.report(pane["pane_id"], got.get("status") or {})
+        for address in set(self.where) - set(linked):
+            del self.where[address]
+        for pane in set(self.reported) - seen_panes:
+            del self.reported[pane]
+        for address, got in unlinked.items():
+            if time.time() - self.pending.get(address, 0) > PENDING_S:
+                # One at a time: the next tick sees the new pane and places its neighbours beside it.
+                self.open_pane(address, got, panes, nodes, live_ws, live_tabs)
+                break
+        self.names(doc, nodes, workspaces, tabs)
+        self.layout(doc, tabs, panes, linked)
+
+    def place(self, address, labels, pane, panes, nodes, live_ws, live_tabs):
+        """Keep a terminal's app space/tab and its TUI pane's workspace/tab in step."""
+        ws, tab = pane["workspace_id"], pane["tab_id"]
+        space, app_tab = labels["herdr.space"], labels["herdr.tab"]
+        last = self.where.get(address)
+        if last is None:
+            # First sight: what each side shows now belongs together, unless already mapped.
+            if ws not in self.map.d["spaces"] and not self.map.tui("spaces", space, live_ws):
+                self.map.link("spaces", ws, space)
+            if tab not in self.map.d["tabs"] and not self.map.tui("tabs", app_tab, live_tabs):
+                self.map.link("tabs", tab, app_tab)
+        want = (self.map.gui("spaces", ws), self.map.gui("tabs", tab))
+        if (space, app_tab) == want:
+            self.where[address] = (ws, tab, space, app_tab)
+            return
+        if last and (ws, tab) == last[:2]:
+            # Moved in the app: move the TUI pane to match, and take the app's layout.
+            target_tab = self.map.tui("tabs", app_tab, live_tabs)
+            if target_tab:
+                self.lead[target_tab] = "gui"
+                anchor = next((p["pane_id"] for p in panes if p["tab_id"] == target_tab), None)
+                args = ["--tab", target_tab, "--split", "right"] + (["--target-pane", anchor] if anchor else [])
+                moved = herdr("pane", "move", pane["pane_id"], *args, "--no-focus")
+            else:
+                target_ws = self.map.tui("spaces", space, live_ws)
+                label = nodes.get(app_tab, {}).get("name") or "1"
+                if target_ws:
+                    moved = herdr("pane", "move", pane["pane_id"], "--new-tab", "--workspace", target_ws,
+                                  "--label", label, "--no-focus")
+                else:
+                    moved = herdr("pane", "move", pane["pane_id"], "--new-workspace",
+                                  "--label", nodes.get(space, {}).get("name") or "app", "--tab-label", label, "--no-focus")
+            new = ((moved or {}).get("move_result") or {}).get("pane")
+            if new:
+                self.map.link("spaces", new["workspace_id"], space)
+                self.map.link("tabs", new["tab_id"], app_tab)
+                self.where[address] = (new["workspace_id"], new["tab_id"], space, app_tab)
+            return
+        # Moved in the TUI (or new): move the app terminal to match.
+        if run(HC, "label", address, f"herdr.space={want[0]}", f"herdr.tab={want[1]}") is not None:
+            self.where[address] = (ws, tab) + want
+
+    def open_pane(self, address, got, panes, nodes, live_ws, live_tabs):
+        """Give a terminal opened in the app a TUI pane in the matching place."""
+        space, app_tab = got["labels"]["herdr.space"], got["labels"]["herdr.tab"]
+        cwd = got.get("cwd") or HOME
+        env = ["--env", f"{ATTACH_ENV}={address}"]
+        tab = self.map.tui("tabs", app_tab, live_tabs)
+        ws = self.map.tui("spaces", space, live_ws)
+        if tab:
+            anchor = [p["pane_id"] for p in panes if p["tab_id"] == tab][-1:]
+            if not anchor:
+                return
+            r = herdr("pane", "split", anchor[0], "--direction", "right", "--cwd", cwd, *env, "--no-focus")
+            new = (r or {}).get("pane")
+        elif ws:
+            r = herdr("tab", "create", "--workspace", ws, "--cwd", cwd, "--label", nodes.get(app_tab, {}).get("name") or "1",
+                      *env, "--no-focus")
+            new = (r or {}).get("root_pane")
+        else:
+            r = herdr("workspace", "create", "--cwd", cwd, "--label", nodes.get(space, {}).get("name") or os.path.basename(cwd),
+                      *env, "--no-focus")
+            new = (r or {}).get("root_pane")
+        if new:
+            self.map.link("spaces", new["workspace_id"], space)
+            self.map.link("tabs", new["tab_id"], app_tab)
+            self.pending[address] = time.time()
+            self.lead[new["tab_id"]] = "gui"
+
+    def names(self, doc, nodes, workspaces, tabs):
+        """Each name follows the side that changed it since the last sync; the TUI wins a tie."""
+        items = [("workspace", w["workspace_id"], w.get("label"), self.map.gui("spaces", w["workspace_id"])) for w in workspaces]
+        items += [("tab", t["tab_id"], t.get("label"), self.map.gui("tabs", t["tab_id"])) for t in tabs]
+        synced, to_app = {}, {}
+        for kind, tui_id, tui_name, gui_id in items:
+            if gui_id not in nodes:
+                continue
+            gui_name, key = nodes[gui_id].get("name"), f"{kind} {tui_id}"
+            if tui_name == gui_name or (not tui_name and not gui_name):
+                synced[key] = tui_name
+            elif gui_name and (not tui_name or self.map.d["names"].get(key) == tui_name):
+                if herdr(kind, "rename", tui_id, gui_name) is not None:
+                    synced[key] = gui_name
+            else:
+                nodes[gui_id]["name"] = to_app[key] = tui_name
+        if to_app:
+            done = core("doc.set", name="herdr-app", value=doc["value"], version=doc["version"])
+            if done is None:
+                return  # someone else wrote first: try again next tick
+            doc["version"] = done["version"]
+            synced.update(to_app)
+        if any(self.map.d["names"].get(k) != v for k, v in synced.items()):
+            self.map.d["names"].update(synced)
+            self.map.save()
+
+    def layout(self, doc, tabs, panes, linked):
+        """Keep each tab's split layout the same on both sides; the side that changed it wins."""
+        app_tabs = {t["id"]: t for s in doc["value"].get("spaces", []) for t in s.get("tabs", [])}
+        term_of = {got["labels"]["tui.term"]: a for a, got in linked.items()}
+        for tab in tabs:
+            tab_id = tab["tab_id"]
+            app_tab = app_tabs.get(self.map.gui("tabs", tab_id))
+            mine = [p for p in panes if p["tab_id"] == tab_id]
+            if not app_tab or len(mine) < 2 or any(p["terminal_id"] not in term_of for p in mine):
+                self.layouts.pop(tab_id, None)
+                continue
+            g = app_layout(app_tab["root"])
+            got = herdr("pane", "layout", "--pane", mine[0]["pane_id"])
+            address_of = {m["pane_id"]: term_of[m["terminal_id"]] for m in mine}
+            rects = {address_of[p["pane_id"]]: p["rect"] for p in ((got or {}).get("layout") or {}).get("panes", [])
+                     if p.get("pane_id") in address_of}
+            t = tui_layout(rects) if len(rects) == len(mine) else None
+            if g is None or t is None or sorted(leaves(g)) != sorted(leaves(t)):
+                continue  # a mod in the app tab, or panes still moving: wait
+            base = self.layouts.get(tab_id)
+            if tab_id in self.settle or same(t, g):
+                self.settle.discard(tab_id)
+                self.layouts[tab_id] = (t, g)
+                self.lead.pop(tab_id, None)
+                continue
+            if base and sorted(leaves(base[0])) == sorted(leaves(t)):
+                tui_changed, app_changed = not same(t, base[0]), not same(g, base[1])
+                if not tui_changed and not app_changed:
+                    continue  # they differ only in ways the other side can't show
+                winner = "tui" if tui_changed and not app_changed else "gui" if app_changed and not tui_changed else None
+            else:
+                winner = None
+            winner = winner or self.lead.get(tab_id, "tui")
+            if winner == "tui":
+                ok = self.set_app_layout(doc, app_tab, t)
+            else:
+                ok = self.set_tui_layout(tab, g, {term_of[p["terminal_id"]]: p["pane_id"] for p in mine})
+            if ok:
+                self.settle.add(tab_id)
+            return  # one tab per tick: the doc version and pane ids have moved on
+
+    def set_app_layout(self, doc, app_tab, layout):
+        app_tab["root"] = app_tree(layout, app_blocks(app_tab["root"], {}), app_tab["root"].get("id"))
+        return core("doc.set", name="herdr-app", value=doc["value"], version=doc["version"]) is not None
+
+    def set_tui_layout(self, tab, layout, pane_of):
+        """Rebuild a TUI tab's splits: park all panes but the first in a spare tab, then place each."""
+        order = leaves(layout)
+        spare = None
+        for address in order[1:]:
+            if spare is None:
+                r = herdr("pane", "move", pane_of[address], "--new-tab", "--workspace", tab["workspace_id"],
+                          "--label", "herdr-sync", "--no-focus")
+            else:
+                r = herdr("pane", "move", pane_of[address], "--tab", spare, "--split", "right", "--no-focus")
+            new = ((r or {}).get("move_result") or {}).get("pane")
+            if not new:
+                return False
+            pane_of[address] = new["pane_id"]
+            spare = new["tab_id"]
+
+        def place(node):
+            if isinstance(node, str):
+                return True
+            kids = node[1]
+            for i in range(1, len(kids)):
+                rest = sum(w for w, _ in kids[i - 1:])
+                ratio = min(max(kids[i - 1][0] / rest, 0.05), 0.95)
+                r = herdr("pane", "move", pane_of[leaves(kids[i][1])[0]], "--tab", tab["tab_id"],
+                          "--split", "right" if node[0] == "row" else "down",
+                          "--target-pane", pane_of[leaves(kids[i - 1][1])[0]], "--ratio", f"{ratio:.3f}", "--no-focus")
+                new = ((r or {}).get("move_result") or {}).get("pane")
+                if not new:
+                    return False
+                pane_of[leaves(kids[i][1])[0]] = new["pane_id"]
+            return all(place(c) for _, c in kids)
+
+        return place(layout)
+
+    def report(self, pane, status):
+        app, state = status.get("app"), STATES.get(status.get("state"), "unknown")
+        now = (AGENTS.get(app, app), state) if app else None
+        before = self.reported.get(pane)
+        if now == before:
+            return
+        if now:
+            run("herdr", "pane", "report-agent", pane, "--source", SOURCE, "--agent", now[0], "--state", now[1])
+        elif before:
+            run("herdr", "pane", "release-agent", pane, "--source", SOURCE, "--agent", before[0])
+        self.reported[pane] = now
+
+
+def watch():
+    os.makedirs(STATE_DIR, exist_ok=True)
+    try:
+        os.kill(int(open(PIDFILE).read()), 0)
+        sys.exit("herdr-sync watch is already running")
+    except (OSError, ValueError):
+        pass
+    open(PIDFILE, "w").write(str(os.getpid()))
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    w = Watch()
+    try:
+        while True:
+            try:
+                w.tick()
+            except Exception:
+                traceback.print_exc()
+                sys.stderr.flush()
+            time.sleep(INTERVAL)
+    finally:
+        if open(PIDFILE).read() == str(os.getpid()):
+            os.remove(PIDFILE)
+
+
+if __name__ == "__main__":
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if command == "pane":
+        pane_command()
+    elif command == "watch":
+        watch()
+    else:
+        sys.exit("usage: herdr-sync pane | watch")

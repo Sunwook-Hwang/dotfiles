@@ -8,6 +8,16 @@ export PATH=/opt/homebrew/bin:$PATH
 export PATH=/opt/homebrew/sbin:$PATH
 export PATH=$HOME/.local/bin:$PATH
 
+# Herdr TUI pane: run this shell inside a herdr-core terminal instead, so the Herdr
+# app and phone show the same panes (herdr-sync). `herdr agent start` can't use such a
+# pane (the TUI only sees agents that are its own children): start agents by typing them,
+# or set HERDR_SYNC_OFF=1 for a plain TUI shell.
+if [[ -o interactive && -n ${HERDR_PANE_ID-} && -z ${HC_TERMINAL_ID-} && -z ${HERDR_SYNC_OFF-} && -x $HOME/.local/bin/hc ]] &&
+  command -v herdr-sync >/dev/null && _herdr_sync_t=$(herdr-sync pane 2>/dev/null) && [[ -n $_herdr_sync_t ]]; then
+  exec "$HOME/.local/bin/hc" attach "$_herdr_sync_t"
+fi
+unset _herdr_sync_t
+
 alias tmux='env TERM=xterm-256color tmux'
 
 alias tad='tmux at -d'
