@@ -29,6 +29,7 @@ HC = f"{HOME}/.local/bin/hc"
 STATE_DIR = f"{HOME}/.local/state/herdr-sync"
 PIDFILE = f"{STATE_DIR}/watch.pid"
 MAPFILE = f"{STATE_DIR}/map.json"
+OFF_DIR = f"{STATE_DIR}/off"  # one file per TUI terminal whose shell set HERDR_SYNC_OFF
 SOURCE = "herdr-sync"
 ATTACH_ENV = "HERDR_SYNC_ATTACH"  # set on TUI panes made for an app terminal
 INTERVAL = 1.0
@@ -227,6 +228,14 @@ def pane_command():
     start_watch()
 
 
+def off_command():
+    """Mark this TUI pane's shell as opted out (HERDR_SYNC_OFF), so watch leaves it plain."""
+    info = (herdr("pane", "get", os.environ["HERDR_PANE_ID"]) or {}).get("pane")
+    if info:
+        os.makedirs(OFF_DIR, exist_ok=True)
+        open(f"{OFF_DIR}/{info['terminal_id']}", "w").close()
+
+
 def start_watch():
     try:
         os.kill(int(open(PIDFILE).read()), 0)
@@ -255,6 +264,8 @@ class Watch:
         self.layouts = {}   # TUI tab -> (TUI layout, app layout) last in step
         self.settle = set() # TUI tabs just rearranged: take what they show as in step
         self.lead = {}      # TUI tab -> side whose layout wins when both changed
+        self.plain = {}     # TUI terminal -> polls its pane has run a plain shell
+        self.revived = set()  # TUI terminals we told to re-exec their shell
 
     def tick(self):
         panes = herdr("pane", "list")
@@ -305,8 +316,34 @@ class Watch:
                 # One at a time: the next tick sees the new pane and places its neighbours beside it.
                 self.open_pane(address, got, panes, nodes, live_ws, live_tabs)
                 break
+        self.revive(panes, linked)
         self.names(doc, nodes, workspaces, tabs)
         self.layout(doc, tabs, panes, linked)
+
+    def revive(self, panes, linked):
+        """Re-exec an idle zsh in a TUI pane that isn't in a hc terminal, so the zsh hook attaches it.
+
+        Such a pane started before the hook was installed, or while the hook failed. It is
+        missing from the app and holds its tab's layout out of sync. A pane busy with a program,
+        or whose shell set HERDR_SYNC_OFF, is left alone; each pane is tried once."""
+        attached = {got["labels"]["tui.term"] for got in linked.values()}
+        plain = {}
+        for p in panes:
+            term = p["terminal_id"]
+            if term in attached or term in self.revived or os.path.exists(f"{OFF_DIR}/{term}"):
+                continue
+            info = (herdr("pane", "process-info", "--pane", p["pane_id"]) or {}).get("process_info") or {}
+            fg = info.get("foreground_processes") or []
+            if len(fg) != 1 or fg[0].get("pid") != info.get("shell_pid") or not fg[0].get("name", "").endswith("zsh"):
+                continue
+            plain[term] = self.plain.get(term, 0) + 1
+            if plain[term] >= GONE_POLLS:  # not a new pane whose hook is still running
+                print(f"herdr-sync: attaching plain shell in pane {p['pane_id']}", file=sys.stderr, flush=True)
+                run("herdr", "pane", "send-keys", p["pane_id"], "ctrl+u")
+                run("herdr", "pane", "send-text", p["pane_id"], "exec zsh")
+                run("herdr", "pane", "send-keys", p["pane_id"], "enter")
+                self.revived.add(term)
+        self.plain = plain
 
     def place(self, address, labels, pane, panes, nodes, live_ws, live_tabs):
         """Keep a terminal's app space/tab and its TUI pane's workspace/tab in step."""
@@ -524,5 +561,7 @@ if __name__ == "__main__":
         pane_command()
     elif command == "watch":
         watch()
+    elif command == "off":
+        off_command()
     else:
-        sys.exit("usage: herdr-sync pane | watch")
+        sys.exit("usage: herdr-sync pane | watch | off")
