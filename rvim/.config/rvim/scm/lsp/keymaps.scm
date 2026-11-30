@@ -12,6 +12,7 @@
 (require "rvim/schedule")
 (require "buffer_policy")
 (require "state")
+(require "gr_suffix")
 
 (provide lsp-on-attach)
 
@@ -63,9 +64,11 @@
           (lambda (pair)
             (keymap-set
               "n" (car pair)
-              (guard (lambda () (lsp-buf (cdr pair))))
+              (if (equal? (car pair) "gr")
+                  (gr-guarded (guard (lambda () (lsp-buf (cdr pair)))))
+                  (guard (lambda () (lsp-buf (cdr pair)))))
               ;; nowait: gr is also the prefix of the built-in grr/gri/grn/gra/grt maps,
-              ;; which would hold it for timeoutlen.
+              ;; which would hold it for timeoutlen; gr-guarded drops their suffix typed after it.
               (hash "buf" buf "nowait" (equal? (car pair) "gr") "desc" (string-append "LSP: " (cdr pair)))))
           '(("gr" . "references") ("gD" . "declaration") ("K" . "hover") ("<leader>lr" . "rename")))
         (keymap-set

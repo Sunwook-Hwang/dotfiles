@@ -24,6 +24,7 @@
 (require "buffer_policy")
 (require "jobs")
 (require "state")
+(require "gr_suffix")
 
 (provide explorer-is-buffer?
          explorer-root
@@ -1076,8 +1077,9 @@
             '(("<localleader>v" . "belowright vnew") ("<localleader>s" . "belowright new") ("<localleader>t" . "tabnew")))
           (bmap "-" (lambda () (explorer-open (fs-dirname (unbox (hash-ref st "root"))))) "Parent directory")
           (bmap "<localleader>w" (lambda () (explorer-open (fn-call "getcwd"))) "Working directory")
-          ;; nowait: the built-in grr/gri/grn/... maps would otherwise hold gr for timeoutlen.
-          (keymap-set "n" "gr" (lambda () (clean-explorer! buf (lambda (refreshed? _d) (unless refreshed? (refresh-explorer! buf)))))
+          ;; nowait: the built-in grr/gri/grn/... maps would otherwise hold gr for timeoutlen;
+          ;; gr-guarded drops their suffix typed after it (else grr leaves "r" pending in this editable buffer).
+          (keymap-set "n" "gr" (gr-guarded (lambda () (clean-explorer! buf (lambda (refreshed? _d) (unless refreshed? (refresh-explorer! buf))))))
                       (hash "buf" buf "silent" #t "nowait" #t "desc" "Refresh directory"))
           (bmap "g." (lambda () (toggle-filter! buf "hidden")) "Toggle hidden files")
           (bmap "<localleader>i" (lambda () (toggle-filter! buf "show_ignored")) "Toggle Git ignored files")
