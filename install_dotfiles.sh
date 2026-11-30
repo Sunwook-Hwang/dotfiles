@@ -143,7 +143,15 @@ function warm_rvi {
 # `herdr plugin update` keeps the --ref recorded at install, so pinned plugins stay put.
 source "$CURDIR/source/herdr_plugins.sh"
 function install_herdr_plugins {
-  command -v herdr >/dev/null 2>&1 || return 0
+  export PATH="$TARGET/.local/bin:$PATH"
+  if ! command -v herdr >/dev/null 2>&1; then
+    # The official installer puts herdr in ~/.local/bin, where `herdr update` can replace it.
+    echo "Installing Herdr"
+    if ! curl -fsSL https://herdr.dev/install.sh | sh; then
+      echo "Warning: Herdr failed to install; skipping its plugins." >&2
+      return 0
+    fi
+  fi
   local installed entry id repo ref linked output attempt herdr_updated=false
   installed="$(herdr plugin list 2>/dev/null || true)"
   for entry in "${HERDR_PLUGINS[@]}"; do
