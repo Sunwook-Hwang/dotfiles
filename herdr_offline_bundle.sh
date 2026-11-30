@@ -84,8 +84,9 @@ installer=herdr-offline-linux-x86_64.sh
 # Install Herdr (the TUI) and its plugins on Linux x86_64 without network access:
 #   sh $installer
 # HERDR_INSTALL_DIR (default ~/.local/bin) picks where herdr and proqi go.
-# The files stay in $name/ beside this file and the installed paths link there,
-# so keep that folder; rerunning this file replaces it.
+# The files stay in $name/ beside this file and the installed paths link there, and
+# ~/.config/herdr moves to herdr-config/ beside it behind one link, so Herdr's files stay off
+# the home disk. Keep both folders; rerunning this file replaces only $name/.
 set -eu
 data=\$(cd "\$(dirname "\$0")" && pwd)/$name
 line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
