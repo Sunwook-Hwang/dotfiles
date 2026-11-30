@@ -169,7 +169,7 @@
   "FileType"
   (hash "group" *netrw-git-group* "pattern" "flash-explorer" "callback" queue-netrw-git!))
 (nvim_create_autocmd
-  '("BufWinEnter" "BufWritePost" "FileChangedShellPost" "FocusGained" "ShellCmdPost" "TermLeave" "TermClose")
+  '("BufWinEnter" "BufWritePost" "FileChangedShellPost" "ShellCmdPost" "TermLeave" "TermClose")
   (hash "group" *netrw-git-group*
         "callback" (lambda (args)
                      (unless (or (and (equal? (hash-ref args "event") "BufWinEnter")
@@ -265,7 +265,7 @@
 
 (define *git-status-group* (nvim_create_augroup "nopack-git-status" (hash "clear" #t)))
 (nvim_create_autocmd
-  '("BufEnter" "BufReadPost" "BufWritePost" "FileChangedShellPost" "FocusGained" "ShellCmdPost" "TermLeave" "TermClose")
+  '("BufEnter" "BufReadPost" "BufWritePost" "FileChangedShellPost" "ShellCmdPost" "TermLeave" "TermClose")
   (hash "group" *git-status-group*
         "callback"
         (lambda (args)
@@ -610,7 +610,7 @@
 
 (define *inline-blame-group* (nvim_create_augroup "nopack-inline-blame" (hash "clear" #t)))
 (nvim_create_autocmd
-  '("CursorMoved" "BufEnter" "BufWritePost" "BufFilePost" "FocusGained" "ShellCmdPost" "TermLeave" "TermClose")
+  '("CursorMoved" "BufEnter" "BufWritePost" "BufFilePost" "ShellCmdPost" "TermLeave" "TermClose")
   (hash "group" *inline-blame-group*
         "callback"
         (lambda (args)
@@ -762,7 +762,7 @@
 
 (define *git-signs-group* (nvim_create_augroup "nopack-git-signs" (hash "clear" #t)))
 (nvim_create_autocmd
-  '("BufEnter" "BufWritePost" "TextChanged" "TextChangedI" "FocusGained" "ShellCmdPost" "TermLeave" "TermClose")
+  '("BufEnter" "BufWritePost" "TextChanged" "TextChangedI" "ShellCmdPost" "TermLeave" "TermClose")
   (hash "group" *git-signs-group*
         "callback"
         (lambda (args)
@@ -776,7 +776,7 @@
                          #t
                          (begin (set-box! *git-sign-changes* (hash-insert (unbox *git-sign-changes*) buf tick)) #f)))))
             (unless skip?
-              (if (or (equal? ev "FocusGained") (equal? ev "ShellCmdPost")
+              (if (or (equal? ev "ShellCmdPost")
                       (equal? ev "TermLeave") (equal? ev "TermClose"))
                   (queue-visible-git-signs!)
                   (queue-git-signs! buf)))))))
@@ -826,6 +826,8 @@
 ;; =========================================
 ;; One trailing refresh a second at most, and only for what is on screen: git HEAD/index moved,
 ;; a visible buffer's file changed, or something under an explorer root changed.
+;; FocusGained is not a trigger: the watches already report what changed while rvim was in the
+;; background, so a pane switch with nothing changed runs no git.
 
 (define (ormap-list pred xs)
   (and (not (null? xs)) (or (pred (car xs)) (ormap-list pred (cdr xs)))))
@@ -849,7 +851,9 @@
          (when (or git? (ormap-list (lambda (p) (starts-with? p top)) (hash-keys->list paths)))
            (set-box! explorer? #t))]
         [(and (not (hash-contains? (unbox seen) buf))
-              (or git? (hash-contains? paths (nvim_buf_get_name buf))))
+              (or git? (hash-contains? paths (nvim_buf_get_name buf))
+                  (let ([real (uv-fs-realpath (nvim_buf_get_name buf))])
+                    (and (string? real) (hash-contains? paths real)))))
          (set-box! seen (hash-insert (unbox seen) buf #t))
          (refresh-git-status! buf #t)]))
     (vector->list (nvim_list_wins)))

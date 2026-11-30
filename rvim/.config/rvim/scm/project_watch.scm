@@ -1,15 +1,20 @@
 ;; Steel port of: nvim/.config/nvim/lua/project_watch.lua, narrowed for big repos.
-;; - Watches only what is on screen, never a whole tree: the directory of each visible source
-;;   buffer, the explorer's root and expanded directories (up to 64 per explorer, none under an
-;;   ignored dir), and each project's git dir (HEAD and index only).
+;; - Watches only what is open, never a whole tree, one handle per directory: the directory of
+;;   each loaded source buffer, the explorer's root and expanded directories (up to 64 per
+;;   explorer, none under an ignored dir), and each visible project's git dir (HEAD and index).
 ;;   A recursive root watch made every build write (target/, build/, .git/objects) run Steel.
 ;; - Filters in the uv callback, before scheduling: ignored dir names and other .git files cost
 ;;   no Steel work beyond the name check.
 ;; - Coalesces events with a 150ms debounce and emits `User NopackExternalChange` with
 ;;   `{files = renamed paths, changed = every changed path, git = HEAD or index changed}`;
 ;;   starts after VimEnter so opening a file does not wait on it.
+;; - Without native file watching (rvim before 0.13), an outside write to a loaded buffer's file
+;;   runs a debounced (100ms) `:checktime <buf>` when `autoread` applies. This was file_watch.scm,
+;;   which kept a second handle on the same directories.
 
 (require-builtin rvim/api)
+(require "rvim/opt")
+(require "rvim/cmd")
 (require "rvim/fn")
 (require "rvim/fs")
 (require-builtin rvim/uv)
@@ -26,6 +31,15 @@
 (define *max-expanded* 64)
 (define *flush-pending* (box #f))
 (define *sync-pending* (box #f))
+(define *started* (box #f))
+(define *checktime?* (= (fn-call "has" "nvim-0.13") 0))
+(define *buffer-files* (box (hash)))   ; real dir -> (hash buf -> file name)
+(define *buffer-dirs* (box (hash)))    ; buf -> real dir
+(define *checktime-pending* (box (hash)))
+
+(define (real-dir dir)
+  (define real (uv-fs-realpath dir))
+  (if (string? real) real dir))
 
 (define (ignored-name? name)
   (let loop ([xs (or (state-get 'ignored-dirs) '())])
@@ -60,6 +74,51 @@
     (set-box! *flush-pending* #t)
     (defer-fn flush! 150)))
 
+;; ========== checktime for loaded buffers (was file_watch.scm) ==========
+
+(define (detach! buf)
+  (define dir (hash-try-get (unbox *buffer-dirs*) buf))
+  (when dir
+    (set-box! *buffer-dirs* (hash-remove (unbox *buffer-dirs*) buf))
+    (define files (hash-remove (or (hash-try-get (unbox *buffer-files*) dir) (hash)) buf))
+    (set-box! *buffer-files*
+              (if (= (hash-length files) 0)
+                  (hash-remove (unbox *buffer-files*) dir)
+                  (hash-insert (unbox *buffer-files*) dir files)))))
+
+(define (attach! buf)
+  (define raw (nvim_buf_get_name buf))
+  (detach! buf)
+  (unless (or (not (is-source? buf)) (equal? raw "") (string/match raw "^%a[%w+.-]*://"))
+    (define real (uv-fs-realpath raw))
+    (define path (if (string? real) real raw))
+    (define dir (real-dir (fs-dirname path)))
+    (set-box! *buffer-dirs* (hash-insert (unbox *buffer-dirs*) buf dir))
+    (set-box! *buffer-files*
+              (hash-insert (unbox *buffer-files*) dir
+                           (hash-insert (or (hash-try-get (unbox *buffer-files*) dir) (hash))
+                                        buf (fs-basename path))))))
+
+(define (checktime-files! dir fname)
+  (define files (or (hash-try-get (unbox *buffer-files*) dir) (hash)))
+  (for-each
+    (lambda (buf)
+      (define name (hash-ref files buf))
+      (when (and (or (not fname) (equal? fname name))
+                 (not (hash-contains? (unbox *checktime-pending*) buf)))
+        (set-box! *checktime-pending* (hash-insert (unbox *checktime-pending*) buf #t))
+        (defer-fn
+          (lambda ()
+            (set-box! *checktime-pending* (hash-remove (unbox *checktime-pending*) buf))
+            (when (and (equal? (hash-try-get (or (hash-try-get (unbox *buffer-files*) dir) (hash)) buf) name)
+                       (nvim_buf_is_loaded buf)
+                       (not (bo-get buf "modified")))
+              (define ar (bo-get buf "autoread"))
+              (when (or ar (and (equal? ar 'unset) (go-get "autoread")))
+                (cmd (string-append "checktime " (number->string buf))))))
+          100)))
+    (hash-keys->list files)))
+
 (define (start-watch! dir git?)
   (define handle (uv-new-fs-event))
   (unless (or (not handle) (list? handle))
@@ -72,7 +131,9 @@
                      (if git?
                          (or (equal? fname "HEAD") (equal? fname "index"))
                          (not (and fname (ignored-name? fname)))))
-            (schedule (lambda () (on-changed! dir git? fname events)))))))
+            (schedule (lambda ()
+                        (unless git? (checktime-files! dir fname))
+                        (on-changed! dir git? fname events)))))))
     (if (list? started)
         (unless (uv-is-closing handle) (uv-close handle))
         (set-box! *watches* (hash-insert (unbox *watches*) dir handle)))))
@@ -115,9 +176,10 @@
         [(and (is-source? buf) (not (equal? (nvim_buf_get_name buf) "")))
          (define dir (fs-dirname (nvim_buf_get_name buf)))
          (when (= (fn-call "isdirectory" dir) 1)
-           (want! dir #f)
+           (want! (real-dir dir) #f)
            (want-git! dir))]))
     (vector->list (nvim_list_wins)))
+  (for-each (lambda (dir) (want! dir #f)) (hash-keys->list (unbox *buffer-files*)))
   (for-each
     (lambda (dir)
       (unless (hash-contains? (unbox wanted) dir)
@@ -134,11 +196,20 @@
 (define *group* (nvim_create_augroup "nopack-project-watch" (hash "clear" #t)))
 
 (define (queue-sync! (_args #f))
-  (unless (unbox *sync-pending*)
+  (unless (or (not (unbox *started*)) (unbox *sync-pending*))
     (set-box! *sync-pending* #t)
     (schedule sync-watches!)))
 
+(when *checktime?*
+  (nvim_create_autocmd
+    '("BufReadPost" "BufNewFile" "BufFilePost" "BufWritePost")
+    (hash "group" *group* "callback" (lambda (args) (attach! (hash-ref args "buf")) (queue-sync!) #f)))
+  (nvim_create_autocmd
+    '("BufUnload" "BufFilePre" "BufWipeout")
+    (hash "group" *group* "callback" (lambda (args) (detach! (hash-ref args "buf")) (queue-sync!) #f))))
+
 (define (start!)
+  (set-box! *started* #t)
   (nvim_create_autocmd '("BufWinEnter" "WinClosed" "FileType") (hash "group" *group* "callback" queue-sync!))
   ;; Expanding or collapsing a directory redraws the explorer.
   (nvim_create_autocmd "User" (hash "group" *group* "pattern" "NopackExplorerChanged" "callback" queue-sync!))
