@@ -31,6 +31,7 @@
          explorer-open
          explorer-close
          explorer-refresh
+         explorer-expanded-dirs
          scandir-entries)
 
 (define (scandir-entries dir)
@@ -1238,6 +1239,21 @@
             (nvim_set_current_buf buf))
         (style-window! (nvim_get_current_win))
         (select-file! buf))))
+
+;; Expanded directories shown in the tree: each one and all its parents up to the root are expanded.
+(define (explorer-expanded-dirs buf)
+  (define st (hash-try-get (unbox *states*) buf))
+  (if (not st)
+      '()
+      (let ([root (unbox (hash-ref st "root"))]
+            [expanded (unbox (hash-ref st "expanded"))])
+        (filter (lambda (p)
+                  (let loop ([q p])
+                    (cond
+                      [(equal? q root) #t]
+                      [(or (not (hash-try-get expanded q)) (equal? q (fs-dirname q))) #f]
+                      [else (loop (fs-dirname q))])))
+                (hash-keys->list expanded)))))
 
 (define (explorer-refresh buf (files #f))
   (when (and (not (unbox *saving*))

@@ -1,11 +1,13 @@
 ;; Steel port of: nvim/.config/nvim/lua/project_watch.lua, narrowed for big repos.
 ;; - Watches only what is on screen, never a whole tree: the directory of each visible source
-;;   buffer, the explorer's root directory, and each project's git dir (HEAD and index only).
+;;   buffer, the explorer's root and expanded directories (up to 64 per explorer, none under an
+;;   ignored dir), and each project's git dir (HEAD and index only).
 ;;   A recursive root watch made every build write (target/, build/, .git/objects) run Steel.
 ;; - Filters in the uv callback, before scheduling: ignored dir names and other .git files cost
 ;;   no Steel work beyond the name check.
 ;; - Coalesces events with a 150ms debounce and emits `User NopackExternalChange` with
-;;   `{files = ...}`; starts after VimEnter so opening a file does not wait on it.
+;;   `{files = renamed paths, changed = every changed path, git = HEAD or index changed}`;
+;;   starts after VimEnter so opening a file does not wait on it.
 
 (require-builtin rvim/api)
 (require "rvim/fn")
@@ -19,6 +21,9 @@
 
 (define *watches* (box (hash)))
 (define *created* (box (hash)))
+(define *changed* (box (hash)))
+(define *git-changed* (box #f))
+(define *max-expanded* 64)
 (define *flush-pending* (box #f))
 (define *sync-pending* (box #f))
 
@@ -32,15 +37,25 @@
        #t]
       [else (loop (cdr xs))])))
 
+(define (ignored-path? rel)
+  (let loop ([parts (vector->list (string/gmatch rel "[^/]+"))])
+    (and (not (null? parts)) (or (ignored-name? (car parts)) (loop (cdr parts))))))
+
 (define (flush!)
   (set-box! *flush-pending* #f)
-  (define files (unbox *created*))
+  (define data (hash "files" (unbox *created*) "changed" (unbox *changed*) "git" (unbox *git-changed*)))
   (set-box! *created* (hash))
-  (nvim_exec_autocmds "User" (hash "pattern" "NopackExternalChange" "modeline" #f "data" (hash "files" files))))
+  (set-box! *changed* (hash))
+  (set-box! *git-changed* #f)
+  (nvim_exec_autocmds "User" (hash "pattern" "NopackExternalChange" "modeline" #f "data" data)))
 
-(define (on-changed! dir fname events)
-  (when (and fname events (hash-try-get events "rename"))
-    (set-box! *created* (hash-insert (unbox *created*) (string-append dir "/" fname) #t)))
+(define (on-changed! dir git? fname events)
+  (define path (and fname (string-append dir "/" fname)))
+  (cond
+    [git? (set-box! *git-changed* #t)]
+    [path (set-box! *changed* (hash-insert (unbox *changed*) path #t))])
+  (when (and path (not git?) events (hash-try-get events "rename"))
+    (set-box! *created* (hash-insert (unbox *created*) path #t)))
   (unless (unbox *flush-pending*)
     (set-box! *flush-pending* #t)
     (defer-fn flush! 150)))
@@ -57,7 +72,7 @@
                      (if git?
                          (or (equal? fname "HEAD") (equal? fname "index"))
                          (not (and fname (ignored-name? fname)))))
-            (schedule (lambda () (on-changed! dir (and (not git?) fname) events)))))))
+            (schedule (lambda () (on-changed! dir git? fname events)))))))
     (if (list? started)
         (unless (uv-is-closing handle) (uv-close handle))
         (set-box! *watches* (hash-insert (unbox *watches*) dir handle)))))
@@ -88,7 +103,15 @@
          (define top (explorer-root buf))
          (unless (equal? top "")
            (want! top #f)
-           (want-git! top))]
+           (want-git! top)
+           (define prefix (string-length top))
+           (let loop ([dirs (explorer-expanded-dirs buf)] [n 0])
+             (unless (or (null? dirs) (>= n *max-expanded*))
+               (define d (car dirs))
+               (define rel (if (> (string-length d) prefix) (substring d (+ prefix 1) (string-length d)) ""))
+               (if (ignored-path? rel)
+                   (loop (cdr dirs) n)
+                   (begin (want! d #f) (loop (cdr dirs) (+ n 1)))))))]
         [(and (is-source? buf) (not (equal? (nvim_buf_get_name buf) "")))
          (define dir (fs-dirname (nvim_buf_get_name buf)))
          (when (= (fn-call "isdirectory" dir) 1)
@@ -117,6 +140,8 @@
 
 (define (start!)
   (nvim_create_autocmd '("BufWinEnter" "WinClosed" "FileType") (hash "group" *group* "callback" queue-sync!))
+  ;; Expanding or collapsing a directory redraws the explorer.
+  (nvim_create_autocmd "User" (hash "group" *group* "pattern" "NopackExplorerChanged" "callback" queue-sync!))
   (queue-sync!))
 
 (if (= (fn-call "has" "vim_starting") 1)

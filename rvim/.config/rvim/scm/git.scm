@@ -184,8 +184,21 @@
                        (redraw-netrw-git!)))))
 (nvim_create_autocmd
   "User" (hash "group" *netrw-git-group* "pattern" "NopackExplorerChanged" "callback" redraw-netrw-git!))
-(nvim_create_autocmd
-  "User" (hash "group" *netrw-git-group* "pattern" "NopackExternalChange" "callback" queue-netrw-git!))
+
+;; Runs thunk once, ms after the first call for key; later calls in that window are dropped.
+;; Caps a refresh at one per window while outside edits keep arriving.
+(define *throttles* (box (hash)))
+(define (throttle! key ms thunk)
+  (unless (hash-contains? (unbox *throttles*) key)
+    (set-box! *throttles*
+              (hash-insert (unbox *throttles*) key
+                           (defer-fn (lambda args
+                                       (set-box! *throttles* (hash-remove (unbox *throttles*) key))
+                                       (thunk))
+                                     ms)))))
+
+;; Set in the outside-changes section at the end of this file.
+(define queue-external! #f)
 
 ;; =========================================
 ;; ========== GIT STATUSLINE CACHE =========
@@ -275,12 +288,17 @@
                         (set-box! seen (hash-insert (unbox seen) b #t))
                         (refresh-git-status! b #t)))
                     (vector->list (nvim_tabpage_list_wins 0))))
-                (refresh-git-status! buf (not (equal? ev "BufEnter"))))))))
+                (if (and (or (equal? ev "BufReadPost") (equal? ev "FileChangedShellPost"))
+                         (b-get buf "nopack_git_status"))
+                    ;; A reload after an outside write: each write reloads, so refresh with the
+                    ;; other outside changes, once a second.
+                    (queue-external! #f (list (nvim_buf_get_name buf)))
+                    (refresh-git-status! buf (not (equal? ev "BufEnter")))))))))
 
 (nvim_create_autocmd
   "User"
   (hash "group" *git-status-group*
-        "pattern" '("NopackRefresh" "NopackExternalChange")
+        "pattern" "NopackRefresh"
         "callback" (lambda (_args)
                      (set-box! *git-status-cache* (hash))
                      (refresh-git-status! (nvim_get_current_buf) #t))))
@@ -602,9 +620,6 @@
                          (equal? (unbox *inline-blame-line*) (vector-ref (nvim_win_get_cursor 0) 0)))
               (queue-inline-blame!))))))
 (nvim_create_autocmd
-  "User" (hash "group" *inline-blame-group* "pattern" "NopackExternalChange"
-               "callback" (lambda (_args) (when (unbox *inline-blame-enabled*) (queue-inline-blame!)))))
-(nvim_create_autocmd
   '("TextChanged" "TextChangedI" "BufLeave")
   (hash "group" *inline-blame-group*
         "callback" (lambda (args)
@@ -766,8 +781,6 @@
                   (queue-visible-git-signs!)
                   (queue-git-signs! buf)))))))
 
-(nvim_create_autocmd
-  "User" (hash "group" *git-signs-group* "pattern" "NopackExternalChange" "callback" queue-visible-git-signs!))
 
 (nvim_create_autocmd
   '("BufUnload" "BufWipeout")
@@ -807,3 +820,56 @@
                        (stop-inline-blame!)
                        (set-box! *inline-blame-version* (+ (unbox *inline-blame-version*) 1))
                        (clear-inline-blame! buf)))))
+
+;; =========================================
+;; ===== OUTSIDE CHANGES (project_watch) ===
+;; =========================================
+;; One trailing refresh a second at most, and only for what is on screen: git HEAD/index moved,
+;; a visible buffer's file changed, or something under an explorer root changed.
+
+(define (ormap-list pred xs)
+  (and (not (null? xs)) (or (pred (car xs)) (ormap-list pred (cdr xs)))))
+
+(define *ext-git* (box #f))
+(define *ext-paths* (box (hash)))
+
+(define (refresh-external!)
+  (define git? (unbox *ext-git*))
+  (define paths (unbox *ext-paths*))
+  (set-box! *ext-git* #f)
+  (set-box! *ext-paths* (hash))
+  (define seen (box (hash)))
+  (define explorer? (box #f))
+  (for-each
+    (lambda (win)
+      (define buf (nvim_win_get_buf win))
+      (cond
+        [(explorer-is-buffer? buf)
+         (define top (string-append (explorer-root buf) "/"))
+         (when (or git? (ormap-list (lambda (p) (starts-with? p top)) (hash-keys->list paths)))
+           (set-box! explorer? #t))]
+        [(and (not (hash-contains? (unbox seen) buf))
+              (or git? (hash-contains? paths (nvim_buf_get_name buf))))
+         (set-box! seen (hash-insert (unbox seen) buf #t))
+         (refresh-git-status! buf #t)]))
+    (vector->list (nvim_list_wins)))
+  (when (unbox explorer?) (queue-netrw-git!))
+  (when git? (queue-visible-git-signs!))
+  (when (and (unbox *inline-blame-enabled*) (hash-contains? (unbox seen) (nvim_get_current_buf)))
+    (queue-inline-blame!)))
+
+(set! queue-external!
+  (lambda (git? paths)
+    (when git? (set-box! *ext-git* #t))
+    (for-each (lambda (p) (set-box! *ext-paths* (hash-insert (unbox *ext-paths*) p #t))) paths)
+    (when (or (unbox *ext-git*) (> (hash-length (unbox *ext-paths*)) 0))
+      (throttle! "external" 1000 refresh-external!))))
+
+(nvim_create_autocmd
+  "User"
+  (hash "group" (nvim_create_augroup "nopack-git-external" (hash "clear" #t))
+        "pattern" "NopackExternalChange"
+        "callback" (lambda (args)
+                     (define data (or (hash-try-get args "data") (hash)))
+                     (queue-external! (hash-try-get data "git")
+                                      (hash-keys->list (or (hash-try-get data "changed") (hash)))))))
