@@ -64,7 +64,9 @@
             (keymap-set
               "n" (car pair)
               (guard (lambda () (lsp-buf (cdr pair))))
-              (hash "buf" buf "desc" (string-append "LSP: " (cdr pair)))))
+              ;; nowait: gr is also the prefix of the built-in grr/gri/grn/gra/grt maps,
+              ;; which would hold it for timeoutlen.
+              (hash "buf" buf "nowait" (equal? (car pair) "gr") "desc" (string-append "LSP: " (cdr pair)))))
           '(("gr" . "references") ("gD" . "declaration") ("K" . "hover") ("<leader>lr" . "rename")))
         (keymap-set
           '("n" "x") "<leader>la"
