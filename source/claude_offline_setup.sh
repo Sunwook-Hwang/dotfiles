@@ -1,7 +1,8 @@
 #!/bin/sh
-# Offline setup shipped inside claude-skills-offline.sh as setup.sh, which that file runs with the folder that
-# should hold ~/.claude. Without CLAUDE_CONFIG_DIR, ~/.claude becomes a link to that folder, after moving an existing
-# ~/.claude there, so everything Claude Code writes stays off the home disk. Copies the bundled skills and plugins into
+# Offline setup shipped inside claude-skills-offline.sh as setup.sh, which that file runs with its own folder.
+# Without CLAUDE_CONFIG_DIR, ~/.claude becomes a link to claude/ there, after moving an existing ~/.claude there, and
+# an existing ~/.local/share/claude (Claude Code's versions) moves to claude-code/ the same way, so everything
+# Claude Code writes stays off the home disk. Copies the bundled skills and plugins into
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/skills (Claude Code loads each plugin there as <plugin>@skills-dir, so
 # /plugin:skill names and plugin hooks work as on an installed plugin), the GSD agents into agents, and installs
 # gsd-core, GSD's helper files and CLAUDE.md, backing up existing gsd-core and CLAUDE.md. Other same-named files are
@@ -9,21 +10,27 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
-if [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ ! -L "$dir" ]; then
-  data=$1
-  if [ -e "$dir" ] && [ -e "$data" ]; then
-    echo "Both $dir and $data exist; merge them or remove one, then run this again." >&2
+
+# Moves folder $1, if it is one, to $2 and links $1 there. Usage: move_and_link PATH DATA
+move_and_link() {
+  [ ! -L "$1" ] || return 0
+  if [ -e "$1" ] && [ -e "$2" ]; then
+    echo "Both $1 and $2 exist; merge them or remove one, then run this again." >&2
     exit 1
   fi
-  if [ -e "$dir" ]; then
-    echo "Moving $dir -> $data (quit Claude Code first)"
-    mv "$dir" "$data"
+  if [ -e "$1" ]; then
+    echo "Moving $1 -> $2 (quit Claude Code first)"
+    mv "$1" "$2"
   fi
-  mkdir -p "$data"
-  ln -s "$data" "$dir"
-  echo "Linked $dir -> $data"
-fi
+  mkdir -p "$2" "$(dirname "$1")"
+  ln -s "$2" "$1"
+  echo "Linked $1 -> $2"
+}
+
+dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+if [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then move_and_link "$dir" "$1/claude"; fi
+# Claude Code's own versions, hundreds of MB each, when it is installed there.
+if [ -d "$HOME/.local/share/claude" ]; then move_and_link "$HOME/.local/share/claude" "$1/claude-code"; fi
 skills=$dir/skills
 mkdir -p "$skills"
 count=0
