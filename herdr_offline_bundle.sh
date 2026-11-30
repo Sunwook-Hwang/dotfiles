@@ -90,13 +90,18 @@ installer=herdr-offline-linux-x86_64.sh
 set -eu
 data=\$(cd "\$(dirname "\$0")" && pwd)/$name
 line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
-rm -rf "\$data.new"
-mkdir "\$data.new"
-tail -n +"\$line" "\$0" | tar -xz -C "\$data.new"
-rm -rf "\$data"
-mv "\$data.new/$name" "\$data"
-rmdir "\$data.new"
+# On NFS a file a running program still has open cannot be deleted (.nfs*: busy), so an
+# earlier copy is moved aside and removed when it can be.
+rm -rf "\$data".old-* 2>/dev/null || true
+new=\$data.new-\$\$
+mkdir "\$new"
+tail -n +"\$line" "\$0" | tar -xz -C "\$new"
+if [ -e "\$data" ]; then mv "\$data" "\$data.old-\$\$"; fi
+mv "\$new/$name" "\$data"
+rmdir "\$new"
 sh "\$data/setup.sh"
+rm -rf "\$data.old-\$\$" 2>/dev/null ||
+  echo "Could not remove \$data.old-\$\$ yet (files in use); quit Herdr and remove it, or rerun this file."
 exit 0
 __ARCHIVE__
 HEADER

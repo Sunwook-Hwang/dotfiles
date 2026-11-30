@@ -88,7 +88,7 @@ line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
 tail -n +"\$line" "\$0" | tar -xz -C "\$tmp"
 sh "\$tmp/$name/setup.sh" "\$base"
 # Earlier versions of this file kept the bundle here and linked into it; setup.sh replaced those links.
-rm -rf "\$base/$name"
+rm -rf "\$base/$name" 2>/dev/null || echo "Could not remove \$base/$name yet (files in use); remove it later."
 exit 0
 __ARCHIVE__
 HEADER
