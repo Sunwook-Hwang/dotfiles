@@ -77,19 +77,17 @@ installer=$name.sh
 #!/bin/sh
 # Install Claude Code skills, plugins, GSD and CLAUDE.md without network access:
 #   sh $installer
-# CLAUDE_CONFIG_DIR (default ~/.claude) picks where they go.
-# The files stay in $name/ beside this file and the installed paths link there,
-# so keep that folder; rerunning this file replaces it.
+# Without CLAUDE_CONFIG_DIR, ~/.claude becomes a link to claude/ beside this file (an existing
+# ~/.claude moves there), so Claude Code's files stay off the home disk. Keep that folder.
 set -eu
-data=\$(cd "\$(dirname "\$0")" && pwd)/$name
+base=\$(cd "\$(dirname "\$0")" && pwd)
+tmp=\$(mktemp -d "\$base/.$name.XXXXXX")
+trap 'rm -rf "\$tmp"' EXIT
 line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
-rm -rf "\$data.new"
-mkdir "\$data.new"
-tail -n +"\$line" "\$0" | tar -xz -C "\$data.new"
-rm -rf "\$data"
-mv "\$data.new/$name" "\$data"
-rmdir "\$data.new"
-sh "\$data/setup.sh"
+tail -n +"\$line" "\$0" | tar -xz -C "\$tmp"
+sh "\$tmp/$name/setup.sh" "\$base/claude"
+# Earlier versions of this file kept the bundle here and linked into it; setup.sh replaced those links.
+rm -rf "\$base/$name"
 exit 0
 __ARCHIVE__
 HEADER
