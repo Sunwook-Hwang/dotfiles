@@ -51,7 +51,9 @@ for dir in "$here"/plugins/*; do
   id=$(basename "$dir")
   # Replace a GitHub install or an earlier link of the same plugin.
   "$herdr" plugin uninstall "$id" >/dev/null 2>&1 || "$herdr" plugin unlink "$id" >/dev/null 2>&1 || true
-  "$herdr" plugin link "$dir"
+  # On success link prints the whole plugin as JSON; show one line instead.
+  "$herdr" plugin link "$dir" >/dev/null
+  echo "Linked plugin $id -> $dir"
 done
 # Earlier versions of this setup copied the plugins here.
 rm -rf "$HOME/.local/share/herdr-offline-plugins"
