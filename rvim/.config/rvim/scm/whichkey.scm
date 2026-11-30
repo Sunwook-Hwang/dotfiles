@@ -147,9 +147,11 @@
       (set-box! *active* #f)
       (close-popup!)
       (notify (error-text err) (log-level 'error)))
+    ;; Read the maps once per guide session, not once per key: they cannot change while the
+    ;; guide is reading keys, and converting every map each key was the guide's main cost.
+    (let ((items (collect-mappings source-buf)))
     (let loop ()
       (unless cancelled
-        (define items (collect-mappings source-buf))
         (cond
           ((hash-contains? items prefix)
            (close-popup!)
@@ -173,7 +175,7 @@
                         (= (nvim_get_current_win) source-win)
                         (= (nvim_get_current_buf) source-buf))
                (set! prefix (string-append prefix key))
-               (loop))))))))
+               (loop)))))))))
   (set-box! *active* #f)
   (close-popup!))
 
