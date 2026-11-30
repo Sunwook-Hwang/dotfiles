@@ -144,14 +144,35 @@ function warm_rvi {
 source "$CURDIR/source/herdr_plugins.sh"
 function install_herdr_plugins {
   command -v herdr >/dev/null 2>&1 || return 0
-  local installed entry id repo ref
+  local installed entry id repo ref linked output attempt herdr_updated=false
   installed="$(herdr plugin list 2>/dev/null || true)"
   for entry in "${HERDR_PLUGINS[@]}"; do
     read -r id repo ref <<<"$entry"
-    [[ "$installed" == *"- $id "* ]] && continue
+    # The offline installer links plugins to its folder; once that folder is gone, install from GitHub.
+    linked=$(sed -n "s/^- $id .*\[local:\([^];]*\).*/\1/p" <<<"$installed")
+    if [[ -n "$linked" && ! -d "$linked" ]]; then
+      herdr plugin uninstall "$id" >/dev/null 2>&1 || herdr plugin unlink "$id" >/dev/null 2>&1 || true
+    elif [[ "$installed" == *"- $id "* ]]; then
+      continue
+    fi
+    # A broken link here, also from the offline installer, makes Proqi's build step stop.
+    if [[ -L "$TARGET/.local/bin/$id" && ! -e "$TARGET/.local/bin/$id" ]]; then rm "$TARGET/.local/bin/$id"; fi
     echo "Installing Herdr plugin: $repo${ref:+ @ $ref}"
-    herdr plugin install --yes "$repo" ${ref:+--ref "$ref"} ||
+    for attempt in 1 2; do
+      if output=$(herdr plugin install --yes "$repo" ${ref:+--ref "$ref"} 2>&1); then
+        printf '%s\n' "$output"
+        break
+      fi
+      printf '%s\n' "$output" >&2
+      # Plugins need a recent Herdr (reviewr 0.9.3+; before 0.8 even --yes is unknown): update once and retry.
+      if [[ "$attempt" == 1 ]] && ! "$herdr_updated"; then
+        herdr_updated=true
+        echo "Updating Herdr and retrying $repo"
+        herdr update && continue
+      fi
       echo "Warning: Herdr plugin $repo failed to install; continuing without it." >&2
+      break
+    done
   done
   echo "Updating Herdr plugins"
   herdr plugin update --yes ||
