@@ -14,9 +14,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 # Moves folder $1, if it is one, to $2 and links $1 there. Usage: move_and_link PATH DATA
 move_and_link() {
   [ ! -L "$1" ] || return 0
+  # A program still running from before the move recreates the home folder; keep the moved one.
   if [ -e "$1" ] && [ -e "$2" ]; then
-    echo "Both $1 and $2 exist; merge them or remove one, then run this again." >&2
-    exit 1
+    aside=$2.home-$(date +%Y%m%d%H%M%S)
+    echo "Both $1 and $2 exist; keeping $2 and moving $1 to $aside"
+    mv "$1" "$aside"
   fi
   if [ -e "$1" ]; then
     echo "Moving $1 -> $2 (quit Claude Code first)"

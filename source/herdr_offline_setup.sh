@@ -15,9 +15,11 @@ config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/herdr
 # next to the installer's folder and link it, so it stays off the home disk.
 if [ ! -L "$config_dir" ]; then
   data=$(dirname "$here")/herdr-config
+  # A Herdr still running from before the move recreates the home folder; keep the moved one.
   if [ -e "$config_dir" ] && [ -e "$data" ]; then
-    echo "Both $config_dir and $data exist; merge them or remove one, then run this again." >&2
-    exit 1
+    aside=$data.home-$(date +%Y%m%d%H%M%S)
+    echo "Both $config_dir and $data exist; keeping $data and moving $config_dir to $aside"
+    mv "$config_dir" "$aside"
   fi
   if [ -e "$config_dir" ]; then
     echo "Moving $config_dir -> $data (quit Herdr first)"
