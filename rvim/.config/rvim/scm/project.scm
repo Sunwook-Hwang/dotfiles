@@ -21,7 +21,7 @@
 
 (state-set! 'ignored-dirs
             (list ".git" "node_modules" "__pycache__" ".venv" "venv"
-                  "build" "build-*" "cmake-build-*" "dist"))
+                  "build" "build-*" "cmake-build-*" "dist" "target"))
 
 (define *git-roots* (box (hash)))
 (define *project-roots* (box (hash)))

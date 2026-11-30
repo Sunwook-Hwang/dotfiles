@@ -1,9 +1,11 @@
-;; 1:1 Steel port of: nvim/.config/nvim/lua/project_watch.lua
-;; Equivalence:
-;; - Watches active project roots on screen (recursive on macOS/Windows; breadth-first
-;;   up to 4,096 dirs + `.git` on Linux) using `uv-new-fs-event`.
-;; - Filters ignored dirs and `.git/*.lock`/`.git/objects/*`, coalesces events with a
-;;   150ms debounce, and emits `User NopackExternalChange` with `{files = ...}`.
+;; Steel port of: nvim/.config/nvim/lua/project_watch.lua, narrowed for big repos.
+;; - Watches only what is on screen, never a whole tree: the directory of each visible source
+;;   buffer, the explorer's root directory, and each project's git dir (HEAD and index only).
+;;   A recursive root watch made every build write (target/, build/, .git/objects) run Steel.
+;; - Filters in the uv callback, before scheduling: ignored dir names and other .git files cost
+;;   no Steel work beyond the name check.
+;; - Coalesces events with a 150ms debounce and emits `User NopackExternalChange` with
+;;   `{files = ...}`; starts after VimEnter so opening a file does not wait on it.
 
 (require-builtin rvim/api)
 (require "rvim/fn")
@@ -15,8 +17,6 @@
 (require "explorer")
 (require "state")
 
-(define *recursive* (= (fn-call "has" "linux") 0))
-(define *max-directories* 4096)
 (define *watches* (box (hash)))
 (define *created* (box (hash)))
 (define *flush-pending* (box #f))
@@ -38,91 +38,48 @@
   (set-box! *created* (hash))
   (nvim_exec_autocmds "User" (hash "pattern" "NopackExternalChange" "modeline" #f "data" (hash "files" files))))
 
-(define (start-watch! watch root dir flags)
-  (define handle (uv-new-fs-event))
-  (if (or (not handle) (list? handle))
-      #f
-      (let ([prefix (if (equal? dir root)
-                        ""
-                        (string-append (substring dir (+ (string-length root) 1) (string-length dir)) "/"))])
-        (define started
-          (uv-fs-event-start
-            handle dir flags
-            (lambda (err filename events)
-              (when (not (string? err))
-                (define fname (and (string? filename) filename))
-                (schedule
-                  (lambda ()
-                    (on-changed! watch root (and fname (string-append prefix fname)) events)))))))
-        (if (list? started)
-            (begin
-              (unless (uv-is-closing handle) (uv-close handle))
-              #f)
-            (begin
-              (set-box! (hash-ref watch "handles") (hash-insert (unbox (hash-ref watch "handles")) dir handle))
-              (set-box! (hash-ref watch "count") (+ (unbox (hash-ref watch "count")) 1))
-              #t)))))
-
-(define (watch-directory! watch root dir)
-  (let loop ([queue (list dir)])
-    (unless (or (null? queue) (>= (unbox (hash-ref watch "count")) *max-directories*))
-      (define cur (car queue))
-      (define rest (cdr queue))
-      (if (and (not (hash-contains? (unbox (hash-ref watch "handles")) cur))
-               (start-watch! watch root cur (hash)))
-          (let ([sub-dirs
-                 (filter-map
-                   (lambda (entry)
-                     (define name (car entry))
-                     (define kind (cdr entry))
-                     (and (equal? kind "directory") (not (ignored-name? name))
-                          (string-append cur "/" name)))
-                   (scandir-entries cur))])
-            (loop (append rest sub-dirs)))
-          (loop rest)))))
-
-(define (on-changed! watch root relative events)
-  (define ignore? #f)
-  (when relative
-    (define git-rel (string/match relative "^%.git/(.*)$"))
-    (if git-rel
-        (when (or (string/match git-rel "%.lock$") (string/match git-rel "^objects/"))
-          (set! ignore? #t))
-        (begin
-          (for-each (lambda (part) (when (ignored-name? part) (set! ignore? #t)))
-                    (vector->list (string/gmatch relative "[^/]+")))
-          (when (and (not ignore?) events (hash-try-get events "rename"))
-            (define path (string-append root "/" relative))
-            (set-box! *created* (hash-insert (unbox *created*) path #t))
-            (unless *recursive*
-              (define h (hash-try-get (unbox (hash-ref watch "handles")) path))
-              (define st (uv-fs-stat path))
-              (cond
-                [(and h (not (hash? st)))
-                 (unless (uv-is-closing h) (uv-close h))
-                 (set-box! (hash-ref watch "handles") (hash-remove (unbox (hash-ref watch "handles")) path))
-                 (set-box! (hash-ref watch "count") (- (unbox (hash-ref watch "count")) 1))]
-                [(and (hash? st) (equal? (hash-try-get st "type") "directory"))
-                 (watch-directory! watch root path)]))))))
-  (when (and (not ignore?) (not (unbox *flush-pending*)))
+(define (on-changed! dir fname events)
+  (when (and fname events (hash-try-get events "rename"))
+    (set-box! *created* (hash-insert (unbox *created*) (string-append dir "/" fname) #t)))
+  (unless (unbox *flush-pending*)
     (set-box! *flush-pending* #t)
     (defer-fn flush! 150)))
 
-(define (watch-root! root tree?)
-  (define watch (hash "handles" (box (hash)) "count" (box 0)))
-  (set-box! *watches* (hash-insert (unbox *watches*) root watch))
+(define (start-watch! dir git?)
+  (define handle (uv-new-fs-event))
+  (unless (or (not handle) (list? handle))
+    (define started
+      (uv-fs-event-start
+        handle dir (hash)
+        (lambda (err filename events)
+          (define fname (and (string? filename) filename))
+          (when (and (not (string? err))
+                     (if git?
+                         (or (equal? fname "HEAD") (equal? fname "index"))
+                         (not (and fname (ignored-name? fname)))))
+            (schedule (lambda () (on-changed! dir (and (not git?) fname) events)))))))
+    (if (list? started)
+        (unless (uv-is-closing handle) (uv-close handle))
+        (set-box! *watches* (hash-insert (unbox *watches*) dir handle)))))
+
+(define (git-dir root)
+  (define dot (string-append root "/.git"))
+  (define info (uv-fs-stat dot))
   (cond
-    [(not tree?) (start-watch! watch root root (hash))]
-    [*recursive* (start-watch! watch root root (hash "recursive" #t))]
+    [(not (hash? info)) #f]
+    [(equal? (hash-try-get info "type") "directory") dot]
     [else
-     (watch-directory! watch root root)
-     (define git-st (uv-fs-stat (string-append root "/.git")))
-     (when (and (hash? git-st) (equal? (hash-try-get git-st "type") "directory"))
-       (start-watch! watch root (string-append root "/.git") (hash)))]))
+     (define lines (with-handler (lambda (_e) '()) (fn-call "readfile" dot "" 1)))
+     (define gd (and (not (null? lines)) (string/match (car lines) "^gitdir: (.+)$")))
+     (and gd (if (string/match gd "^/") gd (string-append root "/" gd)))]))
 
 (define (sync-watches!)
   (set-box! *sync-pending* #f)
   (define wanted (box (hash)))
+  (define (want! dir git?) (when dir (set-box! wanted (hash-insert (unbox wanted) dir git?))))
+  (define (want-git! dir)
+    (define root (state-call 'find-git-root dir))
+    (when root (want! (git-dir root) #t)))
   (for-each
     (lambda (win)
       (define buf (nvim_win_get_buf win))
@@ -130,33 +87,38 @@
         [(explorer-is-buffer? buf)
          (define top (explorer-root buf))
          (unless (equal? top "")
-           (define root (state-call 'find-git-root top))
-           (set-box! wanted (hash-insert (unbox wanted) (or root top) (not (not root)))))]
+           (want! top #f)
+           (want-git! top))]
         [(and (is-source? buf) (not (equal? (nvim_buf_get_name buf) "")))
-         (define root (state-call 'find-git-root (fs-dirname (nvim_buf_get_name buf))))
-         (when root
-           (set-box! wanted (hash-insert (unbox wanted) root #t)))]))
+         (define dir (fs-dirname (nvim_buf_get_name buf)))
+         (when (= (fn-call "isdirectory" dir) 1)
+           (want! dir #f)
+           (want-git! dir))]))
     (vector->list (nvim_list_wins)))
   (for-each
-    (lambda (root)
-      (unless (hash-contains? (unbox wanted) root)
-        (define w (hash-ref (unbox *watches*) root))
-        (for-each (lambda (d)
-                    (define h (hash-ref (unbox (hash-ref w "handles")) d))
-                    (unless (uv-is-closing h) (uv-close h)))
-                  (hash-keys->list (unbox (hash-ref w "handles"))))
-        (set-box! *watches* (hash-remove (unbox *watches*) root))))
+    (lambda (dir)
+      (unless (hash-contains? (unbox wanted) dir)
+        (define h (hash-ref (unbox *watches*) dir))
+        (unless (uv-is-closing h) (uv-close h))
+        (set-box! *watches* (hash-remove (unbox *watches*) dir))))
     (hash-keys->list (unbox *watches*)))
   (for-each
-    (lambda (root)
-      (unless (hash-contains? (unbox *watches*) root)
-        (watch-root! root (hash-ref (unbox wanted) root))))
+    (lambda (dir)
+      (unless (hash-contains? (unbox *watches*) dir)
+        (start-watch! dir (hash-ref (unbox wanted) dir))))
     (hash-keys->list (unbox wanted))))
 
-(nvim_create_autocmd
-  '("BufWinEnter" "WinClosed" "FileType")
-  (hash "group" (nvim_create_augroup "nopack-project-watch" (hash "clear" #t))
-        "callback" (lambda (_args)
-                     (unless (unbox *sync-pending*)
-                       (set-box! *sync-pending* #t)
-                       (schedule sync-watches!)))))
+(define *group* (nvim_create_augroup "nopack-project-watch" (hash "clear" #t)))
+
+(define (queue-sync! (_args #f))
+  (unless (unbox *sync-pending*)
+    (set-box! *sync-pending* #t)
+    (schedule sync-watches!)))
+
+(define (start!)
+  (nvim_create_autocmd '("BufWinEnter" "WinClosed" "FileType") (hash "group" *group* "callback" queue-sync!))
+  (queue-sync!))
+
+(if (= (fn-call "has" "vim_starting") 1)
+    (nvim_create_autocmd "VimEnter" (hash "group" *group* "once" #t "callback" (lambda (_args) (start!))))
+    (start!))
