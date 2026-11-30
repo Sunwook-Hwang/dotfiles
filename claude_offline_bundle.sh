@@ -67,8 +67,8 @@ grep -oE '"(hooks|scripts)/[^"]+"' "$CLAUDE_DIR/gsd-file-manifest.json" | tr -d 
 done
 cp "$CURDIR/claude/.claude/CLAUDE.md" "$root/CLAUDE.md"
 install -m 0755 "$CURDIR/source/claude_offline_setup.sh" "$root/setup.sh"
-# Leave out macOS extended attributes and the local owner name.
-tar -C "$work" --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$work/$name.tar.gz" "$name"
+# Leave out macOS extended attributes, ._ metadata files and the local owner name.
+COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$work/$name.tar.gz" "$name"
 
 # One file: a sh header that unpacks the archive appended after it and runs setup.sh.
 installer=$name.sh
@@ -78,12 +78,18 @@ installer=$name.sh
 # Install Claude Code skills, plugins, GSD and CLAUDE.md without network access:
 #   sh $installer
 # CLAUDE_CONFIG_DIR (default ~/.claude) picks where they go.
+# The files stay in $name/ beside this file and the installed paths link there,
+# so keep that folder; rerunning this file replaces it.
 set -eu
-tmp=\$(mktemp -d)
-trap 'rm -rf "\$tmp"' EXIT
+data=\$(cd "\$(dirname "\$0")" && pwd)/$name
 line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
-tail -n +"\$line" "\$0" | tar -xz -C "\$tmp"
-sh "\$tmp/$name/setup.sh"
+rm -rf "\$data.new"
+mkdir "\$data.new"
+tail -n +"\$line" "\$0" | tar -xz -C "\$data.new"
+rm -rf "\$data"
+mv "\$data.new/$name" "\$data"
+rmdir "\$data.new"
+sh "\$data/setup.sh"
 exit 0
 __ARCHIVE__
 HEADER

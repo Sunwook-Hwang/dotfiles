@@ -73,7 +73,8 @@ done
 
 install -m 0644 "$CURDIR/herdr/.config/herdr/config.toml" "$root/config.toml"
 install -m 0755 "$CURDIR/source/herdr_offline_setup.sh" "$root/setup.sh"
-tar -C "$work" -czf "$work/$name.tar.gz" "$name"
+# Leave out macOS extended attributes, ._ metadata files and the local owner name.
+COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$work/$name.tar.gz" "$name"
 
 # One file: a sh header that unpacks the archive appended after it and runs setup.sh.
 installer=herdr-offline-linux-x86_64.sh
@@ -83,12 +84,18 @@ installer=herdr-offline-linux-x86_64.sh
 # Install Herdr (the TUI) and its plugins on Linux x86_64 without network access:
 #   sh $installer
 # HERDR_INSTALL_DIR (default ~/.local/bin) picks where herdr and proqi go.
+# The files stay in $name/ beside this file and the installed paths link there,
+# so keep that folder; rerunning this file replaces it.
 set -eu
-tmp=\$(mktemp -d)
-trap 'rm -rf "\$tmp"' EXIT
+data=\$(cd "\$(dirname "\$0")" && pwd)/$name
 line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
-tail -n +"\$line" "\$0" | tar -xz -C "\$tmp"
-sh "\$tmp/$name/setup.sh"
+rm -rf "\$data.new"
+mkdir "\$data.new"
+tail -n +"\$line" "\$0" | tar -xz -C "\$data.new"
+rm -rf "\$data"
+mv "\$data.new/$name" "\$data"
+rmdir "\$data.new"
+sh "\$data/setup.sh"
 exit 0
 __ARCHIVE__
 HEADER
