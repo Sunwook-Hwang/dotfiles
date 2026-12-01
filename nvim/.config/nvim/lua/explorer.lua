@@ -1246,13 +1246,19 @@ function M.open(root, sidebar, file)
 		map("<localleader>w", function()
 			M.open(vim.fn.getcwd())
 		end, "Working directory")
-		map("gr", function()
-			clean(buf, function(refreshed)
-				if not refreshed then
-					refresh(buf)
-				end
-			end)
-		end, "Refresh directory")
+		-- gr acts at once instead of waiting for the built-in grr/gri/grn/gra/grt.
+		vim.keymap.set(
+			"n",
+			"gr",
+			require("gr_suffix")(function()
+				clean(buf, function(refreshed)
+					if not refreshed then
+						refresh(buf)
+					end
+				end)
+			end),
+			{ buf = buf, silent = true, nowait = true, desc = "Refresh directory" }
+		)
 		map("g.", function()
 			toggle_filter(buf, "hidden")
 		end, "Toggle hidden files")

@@ -1,5 +1,6 @@
 local policy = require("buffer_policy")
 local shared = require("state")
+local gr_guarded = require("gr_suffix")
 
 -- Set file-buffer keymaps when a server attaches; the completion module manages autocompletion.
 -- gd/gr/gD/K: direct navigation or lookup; gR/gi/gt: picker; <leader>la/lr/Tr: actions, rename and symbols.
@@ -51,7 +52,15 @@ return function(client, buf)
 		)
 	end
 	for key, action in pairs(actions) do
-		vim.keymap.set("n", key, policy.guard(vim.lsp.buf[action]), { buf = buf, desc = "LSP: " .. action })
+		local fn = policy.guard(vim.lsp.buf[action])
+		-- gr acts at once instead of waiting for the built-in grr/gri/grn/gra/grt.
+		local nowait = key == "gr"
+		vim.keymap.set(
+			"n",
+			key,
+			nowait and gr_guarded(fn) or fn,
+			{ buf = buf, nowait = nowait, desc = "LSP: " .. action }
+		)
 	end
 	vim.keymap.set(
 		{ "n", "x" },
