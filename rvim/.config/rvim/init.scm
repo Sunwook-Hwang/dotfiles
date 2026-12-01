@@ -33,26 +33,20 @@
 (require "statusline")
 (require "indent")
 (require "explorer")
-(require "completion")
-(require "navigation")
 (require "buffers")
 (require "project")
 (require "jobs")
-(require "pickers")
-(require "search")
-(require "editing")
-(require "terminal")
-(require "session")
 (require "dashboard")
 (require "git")
-(require "project_watch")
-(require "format")
-(require "tags")
 (require "lsp/init")
-(require "outline")
 (require "diagnostics")
 (require "syntax")
-(require "context")
 (require "breadcrumbs")
-(require "whichkey")
-(require "peerpad/config")
+
+;; The rest (defer.scm) loads once, after the first screen draws. A Vimscript timer callback, not a
+;; Steel one: only a :source issued outside Steel callbacks loads the modules from the module cache.
+(require-builtin rvim/api)
+(nvim_create_autocmd
+  "VimEnter"
+  (hash "once" #t
+        "command" "call timer_start(0, {-> execute('source ' .. fnameescape(stdpath('config') .. '/defer.scm'))})"))
