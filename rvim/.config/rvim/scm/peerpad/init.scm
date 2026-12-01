@@ -90,29 +90,31 @@
           (define mapped-lhs (hash-ref (fn-call "maparg" lhs "n" #f #t) "lhs"))
           (set-box! *registered* (hash-insert (unbox *registered*) mapped-lhs rhs))))
       *shortcuts*))
+  (define (discover! buf)
+    (define path (nvim_buf_get_name buf))
+    (when (and (hash-ref (unbox *config*) "discovery")
+               (equal? (bo-get buf "buftype") "")
+               (not (equal? path "")))
+      (define sidecar (fs-joinpath (fs-dirname path) (string-append "." (fs-basename path) ".flash-share")))
+      (uv-fs-lstat
+        sidecar
+        (lambda (err (st #f))
+          (schedule
+            (lambda ()
+              (when (and (not (string? err))
+                         (hash? st)
+                         (hash-ref (unbox *config*) "discovery")
+                         (= (nvim_get_current_buf) buf)
+                         (equal? (nvim_buf_get_name buf) path)
+                         (peerpad-is-editor? 0))
+                (with-handler
+                  (lambda (e) (notify (error-text e) (log-level 'error)))
+                  (peerpad-core-discover buf #t)))))))))
   (nvim_create_autocmd
     "BufReadPost"
     (hash "group" (nvim_create_augroup "peerpad-discovery" (hash "clear" #t))
-          "callback"
-          (lambda (args)
-            (define buf (hash-ref args "buf"))
-            (define path (nvim_buf_get_name buf))
-            (when (and (hash-ref (unbox *config*) "discovery")
-                       (equal? (bo-get buf "buftype") "")
-                       (not (equal? path "")))
-              (define sidecar (fs-joinpath (fs-dirname path) (string-append "." (fs-basename path) ".flash-share")))
-              (uv-fs-lstat
-                sidecar
-                (lambda (err (st #f))
-                  (schedule
-                    (lambda ()
-                      (when (and (not (string? err))
-                                 (hash? st)
-                                 (hash-ref (unbox *config*) "discovery")
-                                 (= (nvim_get_current_buf) buf)
-                                 (equal? (nvim_buf_get_name buf) path)
-                                 (peerpad-is-editor? 0))
-                        (with-handler
-                          (lambda (e) (notify (error-text e) (log-level 'error)))
-                          (peerpad-core-discover buf #t))))))))
-            #f))))
+          "callback" (lambda (args) (discover! (hash-ref args "buf")) #f)))
+  ;; Set up after startup (defer.scm), the current buffer missed BufReadPost: check it now.
+  ;; At startup no buffer is loaded yet, so this is a no-op.
+  (when (nvim_buf_is_loaded (nvim_get_current_buf))
+    (discover! (nvim_get_current_buf))))

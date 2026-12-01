@@ -132,6 +132,9 @@
 
 (state-set! 'NopackFormatStatus nopack-format-status)
 (steel-export! 'NopackFormatStatus nopack-format-status)
+;; Loaded after startup (defer.scm), the statusline was drawn without the formatter: redraw it.
+(when (= (v-get "vim_did_enter") 1)
+  (cmd "redrawstatus"))
 
 (define (list-slice-1based xs start end)
   (if (> start end)

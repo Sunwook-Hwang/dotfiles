@@ -206,7 +206,10 @@
     (hash "group" *group* "callback" (lambda (args) (attach! (hash-ref args "buf")) (queue-sync!) #f)))
   (nvim_create_autocmd
     '("BufUnload" "BufFilePre" "BufWipeout")
-    (hash "group" *group* "callback" (lambda (args) (detach! (hash-ref args "buf")) (queue-sync!) #f))))
+    (hash "group" *group* "callback" (lambda (args) (detach! (hash-ref args "buf")) (queue-sync!) #f)))
+  ;; Loaded after startup (defer.scm), buffers already read missed BufReadPost: attach them now.
+  ;; At startup no buffer is loaded yet, so this is a no-op.
+  (for-each (lambda (buf) (when (nvim_buf_is_loaded buf) (attach! buf))) (vector->list (nvim_list_bufs))))
 
 (define (start!)
   (set-box! *started* #t)

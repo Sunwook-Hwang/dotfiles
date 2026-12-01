@@ -242,9 +242,10 @@
 (define (static-parts win current?)
   (define buf (nvim_win_get_buf win))
   ;; $PATH picks the formatter, as in the Lua key; getcwd costs ~9 us here, so DirChanged covers cwd.
+  ;; The formatter is keyed because format.scm may load after the first draw (defer.scm).
   (define key (list buf current? (state-get 'language-status-visible #t)
                     (breadcrumbs-enabled?) (state-get 'ctags-kind)
-                    (env-get "PATH")))
+                    (env-get "PATH") (state-get 'NopackFormatStatus)))
   (define cached (hash-try-get (unbox *static-cache*) win))
   (if (and cached (equal? (car cached) key))
       (cdr cached)

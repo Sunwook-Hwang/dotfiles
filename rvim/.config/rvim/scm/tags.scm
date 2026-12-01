@@ -435,6 +435,13 @@
     (notify "Cleared all managed ctags caches"))
   (hash))
 
+(define (enter-tags! buf)
+  (attach-tags! buf)
+  (when (and (allows? buf)
+             (not (equal? (bo-get buf "filetype") ""))
+             (equal? (analysis-backend-get buf) "ctags"))
+    (ctags-available! #t (lambda (_avail) #f))))
+
 (nvim_create_autocmd
   '("BufEnter" "BufFilePost" "FileType")
   (hash "callback"
@@ -442,11 +449,12 @@
           (define buf (hash-ref args "buf"))
           (unless (equal? (hash-ref args "event") "BufEnter")
             (b-set buf "nopack_tags_requested" #f))
-          (attach-tags! buf)
-          (when (and (allows? buf)
-                     (not (equal? (bo-get buf "filetype") ""))
-                     (equal? (analysis-backend-get buf) "ctags"))
-            (ctags-available! #t (lambda (_avail) #f))))))
+          (enter-tags! buf))))
+
+;; Loaded after startup (defer.scm), the current buffer missed BufEnter/FileType: probe ctags for it
+;; now, or the statusline never shows [CTAGS]. At startup no buffer is loaded yet, so this is a no-op.
+(when (nvim_buf_is_loaded (nvim_get_current_buf))
+  (enter-tags! (nvim_get_current_buf)))
 
 (nvim_create_autocmd
   "BufWipeout"

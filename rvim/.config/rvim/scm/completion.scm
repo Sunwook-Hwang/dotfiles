@@ -61,18 +61,20 @@
 (define *ident-chars*
   (vector->list (string/gmatch "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ".")))
 
+(define (attach-completion! buf client)
+  (when (allows? buf)
+    (buffer-completion! buf)
+    (when (and client ((hash-ref client "supports_method") client "textDocument/completion"))
+      (lsp-completion-extend-triggers! client *ident-chars*)
+      (lsp-completion-enable! #t (hash-ref client "id") buf (hash "autotrigger" #t))
+      (bo-set buf "autocomplete" #f))))
+
 (nvim_create_autocmd
   "LspAttach"
   (hash "callback"
         (lambda (args)
-          (define buf (hash-ref args "buf"))
-          (when (allows? buf)
-            (buffer-completion! buf)
-            (define client (lsp-get-client-by-id (hash-ref (hash-ref args "data") "client_id")))
-            (when (and client ((hash-ref client "supports_method") client "textDocument/completion"))
-              (lsp-completion-extend-triggers! client *ident-chars*)
-              (lsp-completion-enable! #t (hash-ref client "id") buf (hash "autotrigger" #t))
-              (bo-set buf "autocomplete" #f))))))
+          (attach-completion! (hash-ref args "buf")
+                              (lsp-get-client-by-id (hash-ref (hash-ref args "data") "client_id"))))))
 
 (nvim_create_autocmd
   "User"
@@ -100,3 +102,13 @@
                      (define buf (hash-ref args "buf"))
                      (set-box! *completion-buffers* (hash-remove (unbox *completion-buffers*) buf))
                      (set-box! *pending-completion* (hash-remove (unbox *pending-completion*) buf)))))
+
+;; Loaded after startup (init.scm ;; @defer), this module misses LspAttach/BufEnter/FileType for
+;; buffers already open: set them up now. At startup no buffer is loaded yet, so this is a no-op.
+(for-each
+  (lambda (buf)
+    (when (nvim_buf_is_loaded buf)
+      (buffer-completion! buf)
+      (for-each (lambda (client) (attach-completion! buf client))
+                (lsp-get-clients (hash "bufnr" buf)))))
+  (vector->list (nvim_list_bufs)))
