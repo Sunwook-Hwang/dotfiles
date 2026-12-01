@@ -50,7 +50,8 @@ function ensure_homebrew {
 function update_setup {
   ensure_homebrew
   brew update
-  brew upgrade --greedy
+  # One app failing to upgrade (e.g. its installer while it runs) must not stop the rest of the update.
+  brew upgrade --greedy || echo "Warning: some upgrades failed; see above, then rerun after quitting those apps" >&2
   brew doctor || true
   setup_claude_cli update
   herdr_app_setup
@@ -63,6 +64,23 @@ function update_setup {
   fi
 }
 
+# Install the casks that are missing and upgrade the ones already installed. One cask failing
+# (e.g. an app's installer script while the app runs) is reported at the end and stops nothing else.
+function cask_ensure {
+  local cask failed=()
+  for cask in "$@"; do
+    if brew list --cask "$cask" >/dev/null 2>&1; then
+      brew upgrade --cask --greedy "$cask" || failed+=("$cask")
+    else
+      brew install --cask "$cask" || failed+=("$cask")
+    fi
+  done
+  if ((${#failed[@]})); then
+    echo "Warning: these casks failed; rerun after quitting them: ${failed[*]}" >&2
+  fi
+  return 0
+}
+
 function font_setup {
   brew update
   echo "Installing fonts..."
@@ -70,7 +88,7 @@ function font_setup {
     font-roboto-mono-nerd-font
   )
   echo "Installing cask fonts..."
-  brew install --cask "${FONTS[@]}" --force
+  cask_ensure "${FONTS[@]}"
 }
 
 function cask_setup {
@@ -89,7 +107,7 @@ function cask_setup {
     brew uninstall --cask mactex-no-gui
   fi
   echo "Installing cask apps..."
-  brew install --cask "${CASKS[@]}" --force
+  cask_ensure "${CASKS[@]}"
 }
 
 function base_setup {
