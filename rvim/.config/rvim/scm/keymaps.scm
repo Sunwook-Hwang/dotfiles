@@ -83,11 +83,12 @@
     (if (allows? 0)
         (let* ((line (nvim_get_current_line))
                (col (vector-ref (nvim_win_get_cursor 0) 1)))
+          ;; col is a byte offset; the pair delimiters are single ASCII bytes.
           (if (and (> col 0)
-                   (< col (string-length line))
-                   (equal? (hash-try-get insert-pairs (substring line (- col 1) col))
-                           (substring line col (+ col 1)))
-                   (not (trailing-backslashes-odd? (substring line 0 (- col 1)))))
+                   (< col (string/byte-len line))
+                   (equal? (hash-try-get insert-pairs (string/sub line col col))
+                           (string/sub line (+ col 1) (+ col 1)))
+                   (not (trailing-backslashes-odd? (string/sub line 1 (- col 1)))))
               "<BS><Del>"
               "<BS>"))
         "<BS>"))
