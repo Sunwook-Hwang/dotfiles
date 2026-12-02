@@ -524,7 +524,15 @@
                            "name" (box (buffer-path loaded parents-box))
                            "modified" (box (bo-get loaded "modified"))
                            "directory" (hash-contains? (unbox *states*) loaded)))
-                   (vector->list (nvim_list_bufs)))])
+                   (vector->list (nvim_list_bufs)))]
+             [vacated
+              (foldl (lambda (op acc)
+                       (define kind (hash-ref op "kind"))
+                       (define src (hash-try-get op "source"))
+                       (if (and src (or (equal? kind "rename") (equal? kind "delete")))
+                           (hash-insert acc (hash-ref src "key") #t)
+                           acc))
+                     (hash) sorted-ops)])
         (for-each
           (lambda (op)
             (define src (hash-try-get op "source"))
@@ -537,7 +545,8 @@
                           (when (within? (unbox (hash-ref b "name")) tgt)
                             (error! (string-append "Destination already has an open buffer: " tgt))))
                         buffers)
-              (when (hash? (uv-fs-lstat tgt))
+              (define tgt-stat (uv-fs-lstat tgt))
+              (when (and (hash? tgt-stat) (not (hash-try-get vacated (stat-key tgt-stat))))
                 (error! (string-append "Destination already exists: " tgt))))
             (when (and src tgt (starts-with? tgt (string-append (hash-ref src "path") "/")))
               (error! "Cannot copy a directory inside itself"))

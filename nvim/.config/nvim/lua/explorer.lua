@@ -625,6 +625,12 @@ local function plan(buf)
 			directory = states[loaded] ~= nil,
 		}
 	end
+	local vacated = {}
+	for _, op in ipairs(operations) do
+		if op.source and (op.kind == "rename" or op.kind == "delete") then
+			vacated[op.source.key] = true
+		end
+	end
 	for _, op in ipairs(operations) do
 		if op.source and stat_key(vim.uv.fs_lstat(op.source.path)) ~= op.source.key then
 			error("File changed externally; refresh before editing: " .. op.source.path, 0)
@@ -636,7 +642,8 @@ local function plan(buf)
 				end
 			end
 		end
-		if op.target and vim.uv.fs_lstat(op.target) then
+		local target_stat = op.target and vim.uv.fs_lstat(op.target)
+		if target_stat and not vacated[stat_key(target_stat)] then
 			error("Destination already exists: " .. op.target, 0)
 		end
 		if op.source and op.target and vim.startswith(op.target, op.source.path .. "/") then
