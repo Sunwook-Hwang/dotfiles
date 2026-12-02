@@ -113,18 +113,27 @@ if [[ ! "$TARGET/.config/nvim/init.lua" -ef "$CURDIR/nvim/.config/nvim/init.lua"
   exit 1
 fi
 
-# Start rvi once so its first real launch with the linked config is warm.
+# Start rvim once so its first real launch with the linked config is warm.
 # Any failure or a run past 10 s is ignored; the install has already succeeded.
-function warm_rvi {
-  local rvi_bin=${RVI_BIN:-} pid i
-  if [[ -z "$rvi_bin" ]]; then
-    rvi_bin=$(command -v rvi 2>/dev/null || ls -t "$TARGET"/.local/opt/*/*/rvi 2>/dev/null | head -n 1 || true)
-  fi
-  [[ -n "$rvi_bin" && -x "$rvi_bin" ]] || return 0
-  # rvi prefers init.lua over init.scm; then there is no Steel image to warm.
+function warm_rvim {
+  local rvim_bin=${RVIM_BIN:-} pid i c
+  # Not `command -v rvim`: Homebrew Vim also ships an rvim (restricted Vim). rvi is the old name.
+  for c in "$TARGET/.local/bin/rvim" "$TARGET/.local/bin/rvi" \
+           $(ls -t "$TARGET"/.local/opt/*/*/rvim "$TARGET"/.local/opt/*/*/rvi 2>/dev/null); do
+    [[ -n "$rvim_bin" ]] && break
+    [[ -x "$c" ]] && rvim_bin=$c
+  done
+  [[ -n "$rvim_bin" && -x "$rvim_bin" ]] || return 0
+  # rvim prefers init.lua over init.scm; then there is no Steel image to warm.
   [[ ! -e "${XDG_CONFIG_HOME:-$TARGET/.config}/rvim/init.lua" ]] || return 0
-  echo "Warming rvi: $rvi_bin"
-  "$rvi_bin" --headless -i NONE '+qa!' </dev/null >/dev/null 2>&1 &
+  # rvim --build-cache (rust-neovim #1220) compiles the config into the cache and exits.
+  if "$rvim_bin" --help 2>/dev/null | grep -q -- --build-cache; then
+    echo "Building the rvim cache: $rvim_bin"
+    (unset VIMRUNTIME; "$rvim_bin" --build-cache) </dev/null >/dev/null 2>&1 || true
+    return 0
+  fi
+  echo "Warming rvim: $rvim_bin"
+  "$rvim_bin" --headless -i NONE '+qa!' </dev/null >/dev/null 2>&1 &
   pid=$!
   for ((i = 0; i < 100; i++)); do
     kill -0 "$pid" 2>/dev/null || break
@@ -137,7 +146,7 @@ function warm_rvi {
   fi
   wait "$pid" 2>/dev/null || true
 }
-[[ "$TARGET" != "$HOME" ]] || warm_rvi
+[[ "$TARGET" != "$HOME" ]] || warm_rvim
 
 # Herdr has no declarative plugin list: install missing plugins, then update all.
 # `herdr plugin update` keeps the --ref recorded at install, so pinned plugins stay put.

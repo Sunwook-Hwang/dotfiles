@@ -76,32 +76,66 @@ install -m 0755 "$CURDIR/source/herdr_offline_setup.sh" "$root/setup.sh"
 # Leave out macOS extended attributes, ._ metadata files and the local owner name.
 COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$work/$name.tar.gz" "$name"
 
-# One file: a sh header that unpacks the archive appended after it and runs setup.sh.
+# One file: a sh header that removes any earlier Herdr install, unpacks the archive appended
+# after it and runs setup.sh.
 installer=herdr-offline-linux-x86_64.sh
 {
-  cat <<HEADER
+  sed -e "s|@NAME@|$name|g" -e "s|@INSTALLER@|$installer|g" <<'HEADER'
 #!/bin/sh
 # Install Herdr (the TUI) and its plugins on Linux x86_64 without network access:
-#   sh $installer
-# HERDR_INSTALL_DIR (default ~/.local/bin) picks where herdr and proqi go.
-# The files stay in $name/ beside this file and the installed paths link there, and
-# ~/.config/herdr moves to herdr-config/ beside it behind one link, so Herdr's files stay off
-# the home disk. Keep both folders; rerunning this file replaces only $name/.
+#   sh @INSTALLER@
+# Run it from a terminal outside Herdr. It first stops every Herdr of this user and removes
+# everything an earlier Herdr install left (binaries, ~/.config/herdr with its sessions and
+# logs, herdr-config/, the sockets), then installs fresh. HERDR_INSTALL_DIR (default
+# ~/.local/bin) picks where herdr and proqi go. The files stay in @NAME@/ beside this file,
+# and ~/.config/herdr links to herdr-config/ beside it, so Herdr's files stay off the home disk.
 set -eu
-data=\$(cd "\$(dirname "\$0")" && pwd)/$name
-line=\$(awk '/^__ARCHIVE__\$/ { print NR + 1; exit }' "\$0")
-# On NFS a file a running program still has open cannot be deleted (.nfs*: busy), so an
-# earlier copy is moved aside and removed when it can be.
-rm -rf "\$data".old-* 2>/dev/null || true
-new=\$data.new-\$\$
-mkdir "\$new"
-tail -n +"\$line" "\$0" | tar -xz -C "\$new"
-if [ -e "\$data" ]; then mv "\$data" "\$data.old-\$\$"; fi
-mv "\$new/$name" "\$data"
-rmdir "\$new"
-sh "\$data/setup.sh"
-rm -rf "\$data.old-\$\$" 2>/dev/null ||
-  echo "Could not remove \$data.old-\$\$ yet (files in use); quit Herdr and remove it, or rerun this file."
+base=$(cd "$(dirname "$0")" && pwd)
+data=$base/@NAME@
+bindir=${HERDR_INSTALL_DIR:-$HOME/.local/bin}
+config=${XDG_CONFIG_HOME:-$HOME/.config}/herdr
+uid=$(id -u)
+line=$(awk '/^__ARCHIVE__$/ { print NR + 1; exit }' "$0")
+
+if [ -n "${HERDR_PANE_ID:-}" ]; then
+  echo "This stops every Herdr, so it cannot run inside one. Open a plain terminal and run it there." >&2
+  exit 1
+fi
+
+names='herdr|herdr-reviewr|proqi'
+if pgrep -u "$uid" -x "$names" >/dev/null 2>&1; then
+  echo "Stopping Herdr:"
+  pgrep -a -u "$uid" -x "$names" || true
+  pkill -u "$uid" -x "$names" || true
+  i=0
+  while pgrep -u "$uid" -x "$names" >/dev/null 2>&1 && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  pkill -KILL -u "$uid" -x "$names" 2>/dev/null || true
+  sleep 1
+fi
+
+echo "Removing the earlier Herdr install"
+for p in "$bindir/herdr" "$bindir/proqi" "$bindir/herdr-reviewr" "$config" "$base/herdr-config" \
+  "$base"/herdr-config.home-* "$base"/herdr-config.old-* "$data" "$data".old-* "$data".new-* "$config".old-* \
+  "$HOME/.local/share/herdr-offline-plugins" \
+  "$HOME/.local/state/herdr" "$HOME/.cache/herdr" "/tmp/herdr-$(id -un)"; do
+  [ -e "$p" ] || [ -L "$p" ] || continue
+  # On NFS a file still open somewhere cannot be deleted yet (.nfs*: busy); move it aside instead.
+  rm -rf "$p" 2>/dev/null || mv "$p" "$p.old-$$" 2>/dev/null ||
+    echo "Warning: could not remove $p; continuing." >&2
+done
+# The socket settings an earlier install added; setup.sh adds them again.
+for rc in "$HOME/.cshrc" "$HOME/.bashrc" "$HOME/.zshrc"; do
+  [ -f "$rc" ] && grep -q HERDR_SOCKET_PATH "$rc" || continue
+  sed -i -e '/^# Herdr sockets on local disk/d' -e '/HERDR_SOCKET_PATH/d' -e '/HERDR_CLIENT_SOCKET_PATH/d' \
+    -e '/^mkdir -p -m 700 \/tmp\/herdr-/d' "$rc"
+done
+
+new=$data.new-$$
+mkdir "$new"
+tail -n +"$line" "$0" | tar -xz -C "$new"
+mv "$new/@NAME@" "$data"
+rmdir "$new"
+sh "$data/setup.sh"
 exit 0
 __ARCHIVE__
 HEADER

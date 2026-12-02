@@ -1,0 +1,49 @@
+--- a/x.c	2026-12-01 15:36:57
++++ b/x.c	2026-12-01 15:36:57
+@@ -58,6 +58,7 @@
+ static void zoom(const Arg *);
+ static void zoomabs(const Arg *);
+ static void zoomreset(const Arg *);
++static void fullscreen(const Arg *);
+ static void ttysend(const Arg *);
+ 
+ /* config.h for applying patches and the configuration. */
+@@ -312,6 +313,24 @@
+ }
+ 
+ void
++fullscreen(const Arg *arg)
++{
++	XEvent ev;
++
++	/* Ask the window manager to toggle _NET_WM_STATE_FULLSCREEN. */
++	memset(&ev, 0, sizeof(ev));
++	ev.xclient.type = ClientMessage;
++	ev.xclient.window = xw.win;
++	ev.xclient.message_type = XInternAtom(xw.dpy, "_NET_WM_STATE", False);
++	ev.xclient.format = 32;
++	ev.xclient.data.l[0] = 2; /* _NET_WM_STATE_TOGGLE */
++	ev.xclient.data.l[1] = XInternAtom(xw.dpy, "_NET_WM_STATE_FULLSCREEN", False);
++	ev.xclient.data.l[3] = 1;
++	XSendEvent(xw.dpy, DefaultRootWindow(xw.dpy), False,
++	           SubstructureNotifyMask | SubstructureRedirectMask, &ev);
++}
++
++void
+ zoomreset(const Arg *arg)
+ {
+ 	Arg larg;
+--- a/config.def.h	2026-12-01 15:36:57
++++ b/config.def.h	2026-12-01 15:36:57
+@@ -208,6 +208,11 @@
+ 	{ TERMMOD,              XK_Prior,       zoom,           {.f = +1} },
+ 	{ TERMMOD,              XK_Next,        zoom,           {.f = -1} },
+ 	{ TERMMOD,              XK_Home,        zoomreset,      {.f =  0} },
++	{ ControlMask,          XK_equal,       zoom,           {.f = +1} },
++	{ ControlMask,          XK_plus,        zoom,           {.f = +1} },
++	{ ControlMask,          XK_minus,       zoom,           {.f = -1} },
++	{ ControlMask,          XK_0,           zoomreset,      {.f =  0} },
++	{ XK_ANY_MOD,           XK_F11,         fullscreen,     {.i =  0} },
+ 	{ TERMMOD,              XK_C,           clipcopy,       {.i =  0} },
+ 	{ TERMMOD,              XK_V,           clippaste,      {.i =  0} },
+ 	{ TERMMOD,              XK_Y,           selpaste,       {.i =  0} },

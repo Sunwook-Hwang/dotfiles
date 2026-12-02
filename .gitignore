@@ -19,3 +19,7 @@ ignore
 /herdr-offline-linux-x86_64.sh*
 /claude-skills-offline.tar.gz*
 /claude-skills-offline.sh
+/st-boxdraw-linux-x86_64.tar.gz*
+/st-offline-linux-x86_64.sh
+/st-*-boxdraw-src.tar.gz
+/rvim-offline-linux-x86_64.sh
