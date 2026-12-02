@@ -22,6 +22,41 @@
 
 (provide fzf-picker-open)
 
+;; Keys typed while "Collecting files..." shows are held here and replayed into fzf's prompt once
+;; its terminal starts, instead of running as normal-mode commands in the placeholder.
+(define *typeahead-ns* (nvim_create_namespace "nopack-fzf-typeahead"))
+
+;; Replay only once fzf has drawn: before that the terminal is still in cooked mode, which turns
+;; Enter into Ctrl-J (fzf: move down). --sync makes that first frame come after the list loads.
+;; Keys from the first Enter on wait until fzf has finished filtering the query (screen unchanged
+;; for 3 polls), or Enter would accept the unfiltered first item. Capture stays on until the
+;; replay is out, so keys typed meanwhile keep their order; replayed keys are fed untyped ("n"),
+;; which the capture lets through.
+(define (replay-typeahead! buf closed typeahead)
+  (define enter (nvim_replace_termcodes "<CR>" #t #f #t))
+  (define (screen) (string-join (vector->list (nvim_buf_get_lines buf 0 -1 #f)) "\n"))
+  (define (live?) (and (not (unbox closed)) (nvim_buf_is_valid buf) (= (nvim_get_current_buf) buf)))
+  (define (take!) (define ks (reverse (unbox typeahead))) (set-box! typeahead '()) ks)
+  (define (feed! ks) (unless (null? ks) (nvim_feedkeys (apply string-append ks) "n" #f)))
+  (define (finish! ks) (on-key #f *typeahead-ns*) (feed! (append ks (take!))))
+  (define (poll! done? then)
+    (let loop ([tries 0] [last #f] [same 0])
+      (if (not (live?))
+          (on-key #f *typeahead-ns*)
+          (let* ([now (screen)] [same* (if (equal? now last) (+ same 1) 0)])
+            (if (or (> tries 200) (done? now same*))
+                (then)
+                (defer-fn (lambda () (loop (+ tries 1) now same*)) 15))))))
+  (poll! (lambda (now _same) (string-contains? now ">"))
+         (lambda ()
+           (define ks (take!))
+           (define tail (let find ([l ks]) (if (or (null? l) (equal? (car l) enter)) l (find (cdr l)))))
+           (if (null? tail)
+               (finish! ks)
+               (begin
+                 (feed! (reverse (list-tail (reverse ks) (length tail))))
+                 (poll! (lambda (_now same) (>= same 3)) (lambda () (finish! tail))))))))
+
 (define (fzf-picker-open title root executable cancel)
   (define prev (state-get 'active-picker))
   (when prev ((hash-ref prev "close")))
@@ -65,9 +100,13 @@
   (define sel-box (box #f))
   (define state-box (box #f))
 
+  (define typeahead (box '()))
+  (define cancel-keys (list (nvim_replace_termcodes "<Esc>" #t #f #t) (nvim_replace_termcodes "<C-c>" #t #f #t)))
+
   (define (close! (accepted #f))
     (unless (unbox closed)
       (set-box! closed #t)
+      (on-key #f *typeahead-ns*)
       (when (unbox files-handle-box)
         (picker/close (unbox files-handle-box))
         (set-box! files-handle-box #f))
@@ -109,6 +148,11 @@
   (bo-set buf "modifiable" #f)
   (keymap-set "n" "<Esc>" (lambda () (close!)) (hash "buf" buf "silent" #t))
   (keymap-set "n" "<C-c>" (lambda () (close!)) (hash "buf" buf "silent" #t))
+  (on-key (lambda (_key typed)
+            (if (or (equal? typed "") (member typed cancel-keys))
+                #f
+                (begin (set-box! typeahead (cons typed (unbox typeahead))) "")))
+          *typeahead-ns*)
 
   (define (set-files! files (_root #f))
     (unless (unbox closed)
@@ -177,7 +221,7 @@
               (define base-cmd
                 (list "sh" "-c" "input=$1 output=$2; shift 2; exec \"$@\" < \"$input\" > \"$output\""
                       "flash-fzf" input output executable
-                      "--read0" "--print0" "--no-multi" "--layout=reverse" "--bind=change:first"))
+                      "--read0" "--print0" "--no-multi" "--layout=reverse" "--bind=change:first" "--sync"))
               (define full-cmd
                 (if preview-buf
                     (append base-cmd
@@ -218,7 +262,8 @@
                     (notify "Could not start fzf" (log-level 'error)))
                   (begin
                     (set-box! job-box j)
-                    (cmd "startinsert"))))))))
+                    (cmd "startinsert")
+                    (replay-typeahead! buf closed typeahead))))))))
 
   (define st (hash "closed" closed "close" close! "set_files" set-files!))
   (set-box! state-box st)

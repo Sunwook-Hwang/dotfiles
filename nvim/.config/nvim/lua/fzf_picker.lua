@@ -1,8 +1,78 @@
 local shared = require("state")
 local policy = require("buffer_policy")
 local M = {}
+-- Keys typed while "Collecting files..." shows are held here and replayed into fzf's prompt once
+-- its terminal starts, instead of running as normal-mode commands in the placeholder.
+local typeahead_ns = vim.api.nvim_create_namespace("nopack-fzf-typeahead")
 
--- Run the installed fzf binary in an unlisted terminal; keep shell jobs and editor windows intact.
+-- Replay only once fzf has drawn: before that the terminal is still in cooked mode, which turns
+-- Enter into Ctrl-J (fzf: move down). --sync makes that first frame come after the list loads.
+-- Keys from the first Enter on wait until fzf has finished filtering the query (screen unchanged
+-- for 3 polls), or Enter would accept the unfiltered first item. Capture stays on until the
+-- replay is out, so keys typed meanwhile keep their order; replayed keys are fed untyped ("n"),
+-- which the capture lets through.
+local function replay_typeahead(buf, state, typeahead)
+	local enter = vim.keycode("<CR>")
+	local function live()
+		return not state.closed and vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_get_current_buf() == buf
+	end
+	local function take()
+		local ks = { unpack(typeahead) }
+		for i = #typeahead, 1, -1 do
+			typeahead[i] = nil
+		end
+		return ks
+	end
+	local function feed(ks)
+		if #ks > 0 then
+			vim.api.nvim_feedkeys(table.concat(ks), "n", false)
+		end
+	end
+	local function finish(ks)
+		vim.on_key(nil, typeahead_ns)
+		feed(vim.list_extend(ks, take()))
+	end
+	local function poll(done, after)
+		local tries, last, same = 0, nil, 0
+		local function step()
+			if not live() then
+				vim.on_key(nil, typeahead_ns)
+				return
+			end
+			local now = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+			same = now == last and same + 1 or 0
+			last, tries = now, tries + 1
+			if tries > 200 or done(now, same) then
+				after()
+			else
+				vim.defer_fn(step, 15)
+			end
+		end
+		step()
+	end
+	poll(function(now)
+		return now:find(">", 1, true) ~= nil
+	end, function()
+		local ks = take()
+		local split
+		for i, k in ipairs(ks) do
+			if k == enter then
+				split = i
+				break
+			end
+		end
+		if not split then
+			return finish(ks)
+		end
+		feed(vim.list_slice(ks, 1, split - 1))
+		poll(function(_, same)
+			return same >= 3
+		end, function()
+			finish(vim.list_slice(ks, split))
+		end)
+	end)
+end
+
 function M.open(title, root, executable, cancel)
 	if shared.active_picker then
 		shared.active_picker.close()
@@ -15,11 +85,17 @@ function M.open(title, root, executable, cancel)
 	local buf, win, job
 	local preview_buf, preview_win, request
 	local generation, selected_index = 0, nil
+	local typeahead = {}
+	local cancel_keys = {
+		[vim.keycode("<Esc>")] = true,
+		[vim.keycode("<C-c>")] = true,
+	}
 	function state.close(accepted)
 		if state.closed then
 			return
 		end
 		state.closed = true
+		vim.on_key(nil, typeahead_ns)
 		if request then
 			vim.api.nvim_del_autocmd(request)
 			request = nil
@@ -102,6 +178,12 @@ function M.open(title, root, executable, cancel)
 	vim.bo[buf].modifiable = false
 	vim.keymap.set("n", "<Esc>", state.close, { buf = buf, silent = true })
 	vim.keymap.set("n", "<C-c>", state.close, { buf = buf, silent = true })
+	vim.on_key(function(_, typed)
+		if typed ~= "" and not cancel_keys[typed] then
+			typeahead[#typeahead + 1] = typed
+			return ""
+		end
+	end, typeahead_ns)
 	function state.set_files(files)
 		if state.closed then
 			return
@@ -181,7 +263,7 @@ function M.open(title, root, executable, cancel)
 			"--print0",
 			"--no-multi",
 			"--layout=reverse",
-			"--bind=change:first",
+			"--bind=change:first", "--sync",
 		}
 		if preview_buf then
 			vim.list_extend(command, {
@@ -232,6 +314,7 @@ function M.open(title, root, executable, cancel)
 			return
 		end
 		vim.cmd("startinsert")
+		replay_typeahead(buf, state, typeahead)
 	end
 	shared.active_picker = state
 	return state

@@ -87,9 +87,12 @@
                       (finish! #f)
                       (uv-fs-read
                         fd 65536 (unbox offset-box)
-                        (lambda (failure (data #f))
+                        (lambda (failure (raw #f))
                           (schedule
                             (lambda ()
+                              ;; A chunk that is not valid UTF-8 on its own (binary file, or a
+                              ;; character split across reads) arrives as bytes.
+                              (define data (if (bytes? raw) (bytes->string/utf8 raw #\xFFFD) raw))
                               (cond
                                 [(or (not (current?)) (string? failure) (and data (string-contains? data "\x00;")))
                                  (finish! #f)]
@@ -99,7 +102,7 @@
                                  (finish! (reverse (unbox lines-box)))]
                                 [else
                                  (define dlen (string/byte-len data))
-                                 (set-box! offset-box (+ (unbox offset-box) dlen))
+                                 (set-box! offset-box (+ (unbox offset-box) (if (bytes? raw) (bytes-length raw) dlen)))
                                  (define done-early
                                    (let loop ([start 0])
                                      (if (>= start dlen)
