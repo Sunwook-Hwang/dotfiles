@@ -219,6 +219,9 @@ local function tree_rows(buf)
 			end
 			local target = vim.fs.joinpath(parents[depth], name)
 			rows[index] = { id = tonumber(id), target = target, directory = directory, depth = depth }
+			if id then
+				state.depths[tonumber(id)] = depth
+			end
 			paths[target] = index
 			for level in pairs(parents) do
 				if level > depth then
@@ -232,6 +235,18 @@ local function tree_rows(buf)
 	end
 	state.tick, state.rows, state.path_rows, state.row_error = tick, rows, paths, failure
 	return rows, failure
+end
+-- Byte column where a row's name starts: the hidden "/<id> " plus its depth's indent.
+-- Not every leading space is indent: 0cw on "a b" leaves "/3  b" until the new
+-- word is typed; that row does not parse, so it keeps the depth it last had.
+local function name_column(buf, index, line)
+	local id, spaces = line:match("^/(%d+) ( *)")
+	if not id then
+		return nil
+	end
+	local row = tree_rows(buf)[index]
+	local depth = row and row.depth or states[buf].depths[tonumber(id)]
+	return #id + 2 + (depth and math.min(depth * 2, #spaces) or #spaces)
 end
 function M.path(buf, index)
 	local row = states[buf] and tree_rows(buf)[index]
@@ -1005,9 +1020,9 @@ local function style_window(win)
 		vim.wo[win][0].winbar = states[buf].root:gsub("%%", "%%%%")
 		local cursor = vim.api.nvim_win_get_cursor(win)
 		local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ""
-		local prefix = line:match("^/%d+ *")
-		if prefix and cursor[2] < #prefix then
-			vim.api.nvim_win_set_cursor(win, { cursor[1], #prefix })
+		local column = name_column(buf, cursor[1], line)
+		if column and cursor[2] < column then
+			vim.api.nvim_win_set_cursor(win, { cursor[1], column })
 		end
 	elseif window_options[win] then
 		restore_window(win, window_options[win])
@@ -1082,6 +1097,7 @@ function M.open(root, sidebar, file)
 			ignored = {},
 			sort = "name",
 			reverse = false,
+			depths = {},
 		}
 		vim.api.nvim_buf_set_name(buf, "flash://" .. root)
 		vim.bo[buf].buftype = "acwrite"
@@ -1100,9 +1116,9 @@ function M.open(root, sidebar, file)
 		-- Keep hidden identity columns when replacing an entire filename.
 		for key, action in pairs({ ["0"] = "", ["^"] = "", ["<Home>"] = "", I = "i", cc = "C", S = "C" }) do
 			vim.keymap.set("n", key, function()
-				local prefix = vim.fn.getline("."):match("^/%d+ *") or ""
+				local column = name_column(buf, vim.fn.line("."), vim.fn.getline("."))
 				-- One absolute motion: a "0" first would let the CursorMoved clamp below run mid-mapping.
-				return (#prefix > 0 and (#prefix + 1) .. "|" or "0") .. action
+				return (column and (column + 1) .. "|" or "0") .. action
 			end, { buf = buf, expr = true, desc = "Edit filename without its ID" })
 		end
 		for _, key in ipairs({ "p", "P" }) do
@@ -1167,8 +1183,8 @@ function M.open(root, sidebar, file)
 			end, { buf = buf, desc = "Create entry (o on a folder creates a child)" })
 		end
 		vim.keymap.set("i", "<BS>", function()
-			local prefix = vim.fn.getline("."):match("^/%d+ *")
-			return prefix and vim.fn.col(".") <= #prefix + 1 and "" or "<BS>"
+			local column = name_column(buf, vim.fn.line("."), vim.fn.getline("."))
+			return column and vim.fn.col(".") <= column + 1 and "" or "<BS>"
 		end, { buf = buf, expr = true })
 		local function open(command)
 			local line = vim.fn.getline(".")
@@ -1454,10 +1470,10 @@ function M.open(root, sidebar, file)
 			group = group,
 			buf = buf,
 			callback = function()
-				local prefix = vim.fn.getline("."):match("^/%d+ *")
 				local cursor = vim.api.nvim_win_get_cursor(0)
-				if prefix and cursor[2] < #prefix then
-					vim.api.nvim_win_set_cursor(0, { cursor[1], #prefix })
+				local column = name_column(buf, cursor[1], vim.fn.getline("."))
+				if column and cursor[2] < column then
+					vim.api.nvim_win_set_cursor(0, { cursor[1], column })
 				end
 			end,
 		})

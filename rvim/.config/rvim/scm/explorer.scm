@@ -200,7 +200,28 @@
         (set-box! (hash-ref st "rows") rows)
         (set-box! (hash-ref st "path_rows") paths)
         (set-box! (hash-ref st "row_error") failure)
+        (set-box! (hash-ref st "depths")
+                  (foldl (lambda (row acc)
+                           (define id (hash-try-get row "id"))
+                           (if id (hash-insert acc id (hash-ref row "depth")) acc))
+                         (unbox (hash-ref st "depths"))
+                         (hash-values->list rows)))
         (values rows failure))))
+
+;; Byte column where a row's name starts: the hidden "/<id> " plus its depth's indent.
+;; Not every leading space is indent: 0cw on "a b" leaves "/3  b" until the new
+;; word is typed; that row does not parse, so it keeps the depth it last had.
+(define (name-column buf idx line)
+  (define m (string/match line "^/(%d+) ( *)"))
+  (and (vector? m)
+       (let* ([id (vector-ref m 0)]
+              [spaces (string-length (vector-ref m 1))]
+              [row (hash-try-get (car (tree-rows buf)) idx)]
+              [depth (if row
+                         (hash-ref row "depth")
+                         (hash-try-get (unbox (hash-ref (hash-ref (unbox *states*) buf) "depths"))
+                                       (string->number id)))])
+         (+ (string-length id) 2 (if depth (min (* depth 2) spaces) spaces)))))
 
 (define (explorer-path buf index)
   (if (not (hash-contains? (unbox *states*) buf))
@@ -852,9 +873,9 @@
      (define cursor (nvim_win_get_cursor win))
      (define ls (vector->list (nvim_buf_get_lines buf (- (vector-ref cursor 0) 1) (vector-ref cursor 0) #f)))
      (define line (if (null? ls) "" (car ls)))
-     (define pref (or (string/match line "^/%d+ *") ""))
-     (when (and (not (equal? pref "")) (< (vector-ref cursor 1) (string-length pref)))
-       (nvim_win_set_cursor win (vector (vector-ref cursor 0) (string-length pref))))]
+     (define column (name-column buf (vector-ref cursor 0) line))
+     (when (and column (< (vector-ref cursor 1) column))
+       (nvim_win_set_cursor win (vector (vector-ref cursor 0) column)))]
     [(hash-contains? (unbox *window-options*) win)
      (restore-window! win (hash-ref (unbox *window-options*) win))
      (set-box! *window-options* (hash-remove (unbox *window-options*) win))]))
@@ -922,6 +943,7 @@
                   "rows" (box (hash))
                   "path_rows" (box (hash))
                   "row_error" (box #f)
+                  "depths" (box (hash))
                   "redraw" (box #f)))
           (set-box! *states* (hash-insert (unbox *states*) buf st))
           (nvim_buf_set_name buf (string-append "flash://" root))
@@ -943,10 +965,10 @@
               (keymap-set
                 "n" (car pair)
                 (lambda ()
-                  (define pref (or (string/match (fn-call "getline" ".") "^/%d+ *") ""))
+                  (define column (name-column buf (fn-call "line" ".") (fn-call "getline" ".")))
                   ;; One absolute motion: a "0" first would let the CursorMoved clamp run mid-mapping.
-                  (string-append (if (> (string-length pref) 0)
-                                     (string-append (number->string (+ (string-length pref) 1)) "|")
+                  (string-append (if column
+                                     (string-append (number->string (+ column 1)) "|")
                                      "0")
                                  (cdr pair)))
                 (hash "buf" buf "expr" #t "desc" "Edit filename without its ID")))
@@ -1017,8 +1039,8 @@
           (keymap-set
             "i" "<BS>"
             (lambda ()
-              (define pref (or (string/match (fn-call "getline" ".") "^/%d+ *") ""))
-              (if (and (not (equal? pref "")) (<= (fn-call "col" ".") (+ (string-length pref) 1))) "" "<BS>"))
+              (define column (name-column buf (fn-call "line" ".") (fn-call "getline" ".")))
+              (if (and column (<= (fn-call "col" ".") (+ column 1))) "" "<BS>"))
             (hash "buf" buf "expr" #t))
           (define (open-entry! (command #f))
             (define line (fn-call "getline" "."))
@@ -1228,10 +1250,10 @@
             '("CursorMoved" "CursorMovedI")
             (hash "group" *group* "buf" buf
                   "callback" (lambda (_args)
-                               (define pref (or (string/match (fn-call "getline" ".") "^/%d+ *") ""))
                                (define cur (nvim_win_get_cursor 0))
-                               (when (and (not (equal? pref "")) (< (vector-ref cur 1) (string-length pref)))
-                                 (nvim_win_set_cursor 0 (vector (vector-ref cur 0) (string-length pref))))))))
+                               (define column (name-column buf (vector-ref cur 0) (fn-call "getline" ".")))
+                               (when (and column (< (vector-ref cur 1) column))
+                                 (nvim_win_set_cursor 0 (vector (vector-ref cur 0) column)))))))
         (when file (reveal-file! buf file))
         (unless (bo-get buf "modified") (refresh-explorer! buf))
         (when (and (unbox *saving*) (unbox *locks*) (not (hash-contains? (unbox (unbox *locks*)) buf)))
