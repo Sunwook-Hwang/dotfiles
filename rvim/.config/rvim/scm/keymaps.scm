@@ -46,9 +46,9 @@
             opening
             (let* ((line (nvim_get_current_line))
                    (col (vector-ref (nvim_win_get_cursor 0) 1))
-                   (before (substring line 0 (min col (string-length line))))
-                   (after (if (< col (string-length line))
-                              (substring line col (+ col 1))
+                   (before (string/sub line 1 col))
+                   (after (if (< col (string/byte-len line))
+                              (string/sub line (+ col 1) (+ col 1))
                               "")))
               (cond
                 ((trailing-backslashes-odd? before) opening)
@@ -66,9 +66,9 @@
           (if (allows? 0)
               (let* ((line (nvim_get_current_line))
                      (col (vector-ref (nvim_win_get_cursor 0) 1))
-                     (before (substring line 0 (min col (string-length line))))
-                     (after (if (< col (string-length line))
-                                (substring line col (+ col 1))
+                     (before (string/sub line 1 col))
+                     (after (if (< col (string/byte-len line))
+                                (string/sub line (+ col 1) (+ col 1))
                                 "")))
                 (if (and (equal? after closing) (not (trailing-backslashes-odd? before)))
                     "<C-g>U<Right>"
@@ -309,7 +309,7 @@
                               (append lines (list ""))
                               lines))
               (define joined (string-join out "\n"))
-              (if (> (string-length joined) 100000)
+              (if (> (string/byte-len joined) 100000)
                   (notify "OSC52 yank skipped: selection exceeds 100 KB" (log-level 'warn))
                   ((osc52-copy "+") out)))))))
 

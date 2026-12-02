@@ -200,7 +200,7 @@
                                            "highlights"
                                            (list (list (* depth 2) (+ (* depth 2) (string-length kind-label)) "Comment")
                                                  (list (+ (* depth 2) (string-length kind-label) 1)
-                                                       (+ (* depth 2) (string-length kind-label) 1 (string-length name))
+                                                       (+ (* depth 2) (string-length kind-label) 1 (string/byte-len name))
                                                        (name-highlight kind)))))))))
                        (state-call 'records output "\n"))
                      (lambda (a b) (< (hash-ref a "lnum") (hash-ref b "lnum")))))
@@ -283,7 +283,7 @@
                                                       "highlights"
                                                       (list (list (* depth 2) (+ (* depth 2) (string-length kind)) "Comment")
                                                             (list (+ (* depth 2) (string-length kind) 1)
-                                                                  (string-length lbl)
+                                                                  (string/byte-len lbl)
                                                                   (name-highlight kind))))
                                                 (unbox items-box)))
                                 (when (hash-try-get sym "children")

@@ -252,9 +252,9 @@
                 (lambda (line)
                   (define m (string/find line sep))
                   (and m
-                       (let ([filename (substring line 0 (- (vector-ref m 0) 1))]
+                       (let ([filename (string/sub line 1 (- (vector-ref m 0) 1))]
                              [lnum-str (vector-ref m 2)]
-                             [content (substring line (vector-ref m 1) (string-length line))])
+                             [content (string/sub line (+ (vector-ref m 1) 1) -1)])
                          (hash "filename" filename
                                "lnum" (string->number lnum-str)
                                "col" (if use-rg (string->number (vector-ref m 3)) 1)

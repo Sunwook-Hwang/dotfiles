@@ -113,7 +113,11 @@
                                                 [row (unbox row-box)]
                                                 [pref (unbox prefix-box)])
                                            (when (and (>= row first) (< (string/byte-len pref) 500))
-                                             (define take-end (min end-pos (+ start (- 500 (string/byte-len pref)))))
+                                             ;; Back off to a UTF-8 boundary so the cut never splits a character.
+                                             (define take-end
+                                               (let back ([e (min end-pos (+ start (- 500 (string/byte-len pref))))])
+                                                 (define b (and (< e end-pos) (> e start) (string/byte data (+ e 1))))
+                                                 (if (and b (>= b 128) (< b 192)) (back (- e 1)) e)))
                                              (set-box! prefix-box (string-append pref (string/sub data (+ start 1) take-end))))
                                            (if (not nl)
                                                #f
@@ -233,7 +237,7 @@
                       (define sel (- target-line first))
                       (when (and (>= sel 0) (< sel (length chunk)))
                         (define c (min (max 0 (- (or (hash-try-get item "col") 1) 1))
-                                       (string-length (list-ref chunk sel))))
+                                       (string/byte-len (list-ref chunk sel))))
                         (nvim_win_set_cursor preview-win (vector (+ sel 1) c))
                         (nvim_buf_set_extmark
                           preview-buf preview-ns sel 0

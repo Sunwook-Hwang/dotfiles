@@ -544,7 +544,7 @@
               (lambda (_e) #f)
               (define first (lsp-str-byteindex line (hash-ref item "encoding") (hash-ref (hash-ref rng "start") "character") #f))
               (define last (lsp-str-byteindex line (hash-ref item "encoding") (hash-ref (hash-ref rng "end") "character") #f))
-              (define name (substring line first last))
+              (define name (string/sub line (+ first 1) last))
               (when (and (equal? name word) (string/match name "^[_%a][_%w]*$"))
                 (set-box! matched (hash-insert (unbox matched) item #t))))))
         (unbox (hash-ref entry "targets"))))
