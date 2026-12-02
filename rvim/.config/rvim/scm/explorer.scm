@@ -1398,3 +1398,20 @@
                      (define files (and data (hash-try-get data "files")))
                      (for-each (lambda (b) (explorer-refresh b files))
                                (hash-keys->list (unbox *states*))))))
+
+;; Opening a file that is already the current buffer skips :edit (no E37 on a modified buffer).
+;; Defined here, not in navigation, because navigation loads after startup and the dashboard
+;; and pickers can call this before then.
+(define (canonical-path path)
+  (if (or (not path) (equal? path ""))
+      ""
+      (let ([real (uv-fs-realpath path)])
+        (if (string? real) real (fn-call "fnamemodify" path ":p")))))
+
+(define (open-file path)
+  (define current (nvim_buf_get_name 0))
+  (unless (and (not (equal? current ""))
+               (equal? (canonical-path current) (canonical-path path)))
+    (cmd (string-append "edit " (fn-call "fnameescape" path)))))
+
+(state-set! 'open-file open-file)
