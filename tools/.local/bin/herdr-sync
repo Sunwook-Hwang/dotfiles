@@ -11,8 +11,8 @@ after a herdr-core restart.
 - a terminal opened in the app gets a TUI pane in the matching workspace and tab;
 - a pane moved on one side moves on the other, and each tab's split layout follows;
 - workspace/space and tab names follow the side that renamed them last;
-- closing a pane in the app ends the TUI pane; a TUI pane that is gone never ends its terminal
-  (a herdr-core restart closes them all at once): the terminal gets a new pane instead;
+- closing a pane on either side ends it on the other; when every TUI pane is gone at once
+  (a restart), the terminals keep running and each gets a new pane;
 - each terminal's agent status is reported on its TUI pane;
 - each machine added to the TUI (`herdr machine add`) is added to herdr-core too, so the
   app shows its terminals; that machine's own herdr-sync keeps its TUI and terminals in step.
@@ -347,16 +347,16 @@ class Watch:
             elif "herdr.space" in labels and "herdr.tab" in labels:
                 unlinked[t["address"]] = got
 
+        # Some panes gone while others stay: the user closed them, so their terminals end too.
+        # Every pane gone at once is a restart: the programs run on and each gets a new pane.
+        closed = any(got["labels"]["tui.term"] in by_term for got in linked.values())
         seen_panes = set()
         for address, got in linked.items():
             pane = by_term.get(got["labels"]["tui.term"])
             if not pane:
-                # A gone pane doesn't mean a closed terminal: a herdr-core restart ends every
-                # `hc attach` at once while the programs run on. Only a mirror, which holds no
-                # work, ends here; any other terminal is unlinked, so it gets a new pane.
                 self.missing[address] = self.missing.get(address, 0) + 1
                 if self.missing[address] >= GONE_POLLS:
-                    if "tui.mirror" in got["labels"]:
+                    if closed or "tui.mirror" in got["labels"]:
                         run(HC, "kill", address)
                         run(HC, "rm", address)
                     else:
