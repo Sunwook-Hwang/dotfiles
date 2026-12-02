@@ -145,7 +145,7 @@
     [(not (hash? info)) #f]
     [(equal? (hash-try-get info "type") "directory") dot]
     [else
-     (define lines (with-handler (lambda (_e) '()) (fn-call "readfile" dot "" 1)))
+     (define lines (with-handler (lambda (_e) '()) (vector->list (fn-call "readfile" dot "" 1))))
      (define gd (and (not (null? lines)) (string/match (car lines) "^gitdir: (.+)$")))
      (and gd (if (string/match gd "^/") gd (string-append root "/" gd)))]))
 

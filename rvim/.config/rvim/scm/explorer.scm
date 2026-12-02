@@ -961,7 +961,7 @@
                       (define cnt (v-get "count1"))
                       (if (not (starts-with? (fn-call "getregtype" reg) "V"))
                           (cmd (string-append "normal! \"" reg (number->string cnt) key))
-                          (let* ([contents (fn-call "getreg" reg 1 #t)]
+                          (let* ([contents (vector->list (fn-call "getreg" reg 1 #t))]
                                  [first (if (null? contents) "" (car contents))]
                                  [lbl (or (string/match first "^/%d+ (.*)$") first)]
                                  [depth (floor (/ (string-length (or (string/match lbl "^ *") "")) 2))]

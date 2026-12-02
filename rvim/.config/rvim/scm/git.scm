@@ -473,7 +473,7 @@
         (let* ([gitdir (string-append root "/.git")]
                [info (uv-fs-stat gitdir)])
           (if (and (hash? info) (equal? (hash-try-get info "type") "file"))
-              (let* ([lines (with-handler (lambda (_e) '()) (fn-call "readfile" gitdir "" 1))]
+              (let* ([lines (with-handler (lambda (_e) '()) (vector->list (fn-call "readfile" gitdir "" 1)))]
                      [gd (and (not (null? lines)) (string/match (car lines) "^gitdir: (.+)$"))])
                 (if gd
                     (string-append (abs-path gd) "/index")
