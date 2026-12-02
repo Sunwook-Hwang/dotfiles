@@ -183,7 +183,7 @@ local function open_dashboard()
 			"c",
 			"Config",
 			function()
-				vim.cmd.edit(vim.fn.fnameescape(vim.fn.stdpath("config") .. "/init.lua"))
+				shared.open_file(vim.fn.stdpath("config") .. "/init.lua")
 			end,
 		},
 		{

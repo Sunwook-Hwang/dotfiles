@@ -5,6 +5,7 @@
 
 (require-builtin rvim/api)
 (require-builtin rvim/util)
+(require-builtin rvim/uv)
 (require "rvim/keymap")
 (require "rvim/cmd")
 (require "explorer")
@@ -45,5 +46,18 @@
   (focus-editor)
   (nvim_set_current_buf buf))
 
+(define (canonical-path path)
+  (if (or (not path) (equal? path ""))
+      ""
+      (let ([real (uv-fs-realpath path)])
+        (if (string? real) real (fn-call "fnamemodify" path ":p")))))
+
+(define (open-file path)
+  (define current (nvim_buf_get_name 0))
+  (unless (and (not (equal? current ""))
+               (equal? (canonical-path current) (canonical-path path)))
+    (cmd (string-append "edit " (fn-call "fnameescape" path)))))
+
 (state-set! 'focus-editor focus-editor)
 (state-set! 'select-buffer select-buffer)
+(state-set! 'open-file open-file)

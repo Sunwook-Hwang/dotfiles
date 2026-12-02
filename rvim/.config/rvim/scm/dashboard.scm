@@ -181,10 +181,7 @@
             (list "n" "New file" (lambda () (cmd "enew") (cmd "startinsert")))
             (list "c" "Config"
                   (lambda ()
-                    (cmd (string-append
-                           "edit "
-                           (fn-call "fnameescape"
-                                    (string-append (fn-call "stdpath" "config") "/init.scm"))))))
+                    (state-call 'open-file (string-append (fn-call "stdpath" "config") "/init.scm"))))
             (list "q" "Quit" (lambda () (cmd "qa")))))
 
         (define *button-rows* (box (hash)))

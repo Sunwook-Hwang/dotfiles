@@ -1226,7 +1226,7 @@ function M.open(root, sidebar, file)
 					end
 				else
 					focus_editor()
-					vim.cmd("edit " .. vim.fn.fnameescape(path))
+					shared.open_file(path)
 				end
 			end)
 		end

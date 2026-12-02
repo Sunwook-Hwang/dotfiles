@@ -41,3 +41,18 @@ function shared.select_buffer(buf)
 	shared.focus_editor()
 	vim.api.nvim_set_current_buf(buf)
 end
+
+local function canonical_path(path)
+	if not path or path == "" then
+		return ""
+	end
+	return vim.uv.fs_realpath(path) or vim.fn.fnamemodify(path, ":p")
+end
+
+function shared.open_file(path)
+	local current = vim.api.nvim_buf_get_name(0)
+	if current ~= "" and canonical_path(current) == canonical_path(path) then
+		return
+	end
+	vim.cmd("edit " .. vim.fn.fnameescape(path))
+end

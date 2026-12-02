@@ -1081,7 +1081,7 @@
                                   (explorer-open path))
                               (begin
                                 (focus-editor-restoring!)
-                                (cmd (string-append "edit " (fn-call "fnameescape" path))))))))))))
+                                (state-call 'open-file path))))))))))
           (for-each (lambda (k) (bmap k (lambda () (open-entry!)) "Open file / expand or collapse folder"))
                     '("<CR>" "za"))
           (bmap "zc"

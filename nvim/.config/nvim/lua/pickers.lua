@@ -410,7 +410,7 @@ shared.open_picker = function(title, opts)
 		if item.bufnr and vim.api.nvim_buf_is_valid(item.bufnr) then
 			vim.api.nvim_set_current_buf(item.bufnr)
 		elseif item.filename then
-			vim.cmd("edit " .. vim.fn.fnameescape(item.filename))
+			shared.open_file(item.filename)
 		end
 		if item.lnum then
 			local line = math.min(item.lnum, vim.api.nvim_buf_line_count(0))

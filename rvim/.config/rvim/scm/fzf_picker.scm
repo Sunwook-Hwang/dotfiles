@@ -251,7 +251,7 @@
                                     (cond
                                       [filename
                                        (unless (is-editor? target) (state-call 'focus-editor))
-                                       (cmd (string-append "edit " (fn-call "fnameescape" filename)))]
+                                       (state-call 'open-file filename)]
                                       [(and (not (= code 0)) (not (= code 1)) (not (= code 130)))
                                        (notify (string-append "fzf exited with code " (number->string code))
                                                (log-level 'error))])))))))))

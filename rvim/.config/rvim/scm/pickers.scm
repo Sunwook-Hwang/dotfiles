@@ -366,7 +366,7 @@
               [(and (hash-try-get item "bufnr") (nvim_buf_is_valid (hash-ref item "bufnr")))
                (nvim_set_current_buf (hash-ref item "bufnr"))]
               [(hash-try-get item "filename")
-               (cmd (string-append "edit " (fn-call "fnameescape" (hash-ref item "filename"))))])
+               (state-call 'open-file (hash-ref item "filename"))])
             (when (hash-try-get item "lnum")
               (define ln (min (hash-ref item "lnum") (nvim_buf_line_count 0)))
               (nvim_win_set_cursor 0 (vector (max 1 ln) (max 0 (- (or (hash-try-get item "col") 1) 1))))

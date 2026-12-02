@@ -300,7 +300,7 @@ function M.open(title, root, executable, cancel)
 						if not policy.is_editor(target) then
 							shared.focus_editor()
 						end
-						vim.cmd("edit " .. vim.fn.fnameescape(filename))
+						shared.open_file(filename)
 					elseif code ~= 0 and code ~= 1 and code ~= 130 then
 						vim.notify("fzf exited with code " .. code, vim.log.levels.ERROR)
 					end
