@@ -1101,7 +1101,8 @@ function M.open(root, sidebar, file)
 		for key, action in pairs({ ["0"] = "", ["^"] = "", ["<Home>"] = "", I = "i", cc = "C", S = "C" }) do
 			vim.keymap.set("n", key, function()
 				local prefix = vim.fn.getline("."):match("^/%d+ *") or ""
-				return "0" .. (#prefix > 0 and #prefix .. "l" or "") .. action
+				-- One absolute motion: a "0" first would let the CursorMoved clamp below run mid-mapping.
+				return (#prefix > 0 and (#prefix + 1) .. "|" or "0") .. action
 			end, { buf = buf, expr = true, desc = "Edit filename without its ID" })
 		end
 		for _, key in ipairs({ "p", "P" }) do

@@ -944,9 +944,10 @@
                 "n" (car pair)
                 (lambda ()
                   (define pref (or (string/match (fn-call "getline" ".") "^/%d+ *") ""))
-                  (string-append "0" (if (> (string-length pref) 0)
-                                         (string-append (number->string (string-length pref)) "l")
-                                         "")
+                  ;; One absolute motion: a "0" first would let the CursorMoved clamp run mid-mapping.
+                  (string-append (if (> (string-length pref) 0)
+                                     (string-append (number->string (+ (string-length pref) 1)) "|")
+                                     "0")
                                  (cdr pair)))
                 (hash "buf" buf "expr" #t "desc" "Edit filename without its ID")))
             '(("0" . "") ("^" . "") ("<Home>" . "") ("I" . "i") ("cc" . "C") ("S" . "C")))
