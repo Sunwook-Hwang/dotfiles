@@ -110,7 +110,7 @@
       ((hash-ref picker "set_files") files root)))
   picker)
 
-(define (find-files! root title)
+(define (find-files! root title (follow? #f))
   (define ignored (or (state-get 'ignored-dirs) '()))
   (define prune-expr
     (let loop ([xs ignored] [first? #t] [acc '()])
@@ -119,7 +119,8 @@
           (let ([part (if first? (list "-name" (car xs)) (list "-o" "-name" (car xs)))])
             (loop (cdr xs) #f (append (reverse part) acc))))))
   (define command
-    (append (list "find" root "-type" "d" "(") prune-expr (list ")" "-prune" "-o" "-type" "f" "-print0")))
+    (append (if follow? (list "find" "-L" root) (list "find" root))
+            (list "-type" "d" "(") prune-expr (list ")" "-prune" "-o" "-type" "f" "-print0")))
   (file-picker! title root command))
 
 (state-set! 'file-items file-items)
@@ -131,7 +132,7 @@
             (lambda () (find-files! (state-call 'project-root) "Find files"))
             (hash "desc" "Find files: fuzzy picker"))
 (keymap-set "n" "<leader>sn"
-            (lambda () (find-files! (fn-call "stdpath" "config") "Neovim files"))
+            (lambda () (find-files! (fn-call "stdpath" "config") "Neovim files" #t))
             (hash "desc" "Find config files"))
 (keymap-set "n" "<leader>sr"
             (lambda () (recent-files! (open-file-picker "Recent files" (fn-call "getcwd"))))

@@ -98,8 +98,8 @@ function shared.file_picker(title, root, command)
 	return picker
 end
 
-function shared.find_files(root, title)
-	local command = { "find", root, "-type", "d", "(" }
+function shared.find_files(root, title, follow)
+	local command = follow and { "find", "-L", root, "-type", "d", "(" } or { "find", root, "-type", "d", "(" }
 	for i, name in ipairs(shared.ignored_dirs) do
 		if i > 1 then
 			command[#command + 1] = "-o"
@@ -113,7 +113,7 @@ shared.map("n", "<leader>f", function()
 	shared.find_files(shared.project_root(), "Find files")
 end, "Find files: fuzzy picker")
 shared.map("n", "<leader>sn", function()
-	shared.find_files(vim.fn.stdpath("config"), "Neovim files")
+	shared.find_files(vim.fn.stdpath("config"), "Neovim files", true)
 end, "Find config files")
 shared.map("n", "<leader>sr", function()
 	shared.recent_files(file_picker("Recent files", vim.fn.getcwd()))
