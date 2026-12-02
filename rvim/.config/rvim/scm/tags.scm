@@ -189,7 +189,7 @@
   (if existing
       existing
       (let ([tags-dir (string-append (state-get 'nopack-data) "/tags")])
-        (fn-call "mkdir" tags-dir "p")
+        (with-handler (lambda (_e) #f) (fn-call "mkdir" tags-dir "p"))
         (define proj
           (hash "path" (string-append tags-dir "/" (fn-call "sha256" root))
                 "pending" (box (hash))

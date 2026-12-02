@@ -35,7 +35,14 @@ if vim.fn.isdirectory(legacy_data) == 1 and vim.fn.isdirectory(shared.nopack_dat
 end
 -- Share persistent undo across Pack and Nopack, independently of NVIM_APPNAME.
 local undo_dir = (vim.env.XDG_STATE_HOME or vim.fn.expand("~/.local/state")) .. "/nvim/undo"
-vim.fn.mkdir(undo_dir, "p")
+-- An unwritable state home (read-only or shared server) must not abort the config: turn
+-- persistent undo off with one warning instead.
+local undo_ok = pcall(vim.fn.mkdir, undo_dir, "p") and vim.fn.isdirectory(undo_dir) == 1
+if not undo_ok then
+	vim.schedule(function()
+		vim.notify("Persistent undo off: cannot create " .. undo_dir, vim.log.levels.WARN)
+	end)
+end
 -- Herdr panes may outlive the SSH session that started their server.
 shared.use_osc52 = vim.env.SSH_CONNECTION ~= nil or vim.env.SSH_TTY ~= nil or vim.env.HERDR_ENV == "1"
 
@@ -89,7 +96,7 @@ local default_options = {
 	termguicolors = true, -- set term gui colors (most terminals support this)
 	title = true, -- set the title of window to the value of the titlestring
 	undodir = undo_dir, -- shared persistent undo
-	undofile = true, -- enable persistent undo
+	undofile = undo_ok, -- enable persistent undo
 	updatetime = 250, -- idle time before CursorHold
 	writebackup = false, -- do not create a temporary backup while writing
 	expandtab = true, -- convert tabs to spaces

@@ -19,9 +19,13 @@
 (define session-dir
   (string-append (or (env-get "XDG_STATE_HOME") (fn-call "expand" "~/.local/state"))
                  "/nvim/sessions/"))
-(fn-call "mkdir" session-dir "p")
+;; An unwritable state home turns session saving off instead of aborting the config.
+(define session-dir-ok
+  (with-handler (lambda (_e) #f)
+                (fn-call "mkdir" session-dir "p")
+                (= (fn-call "isdirectory" session-dir) 1)))
 
-(define *save-session* (box #t))
+(define *save-session* (box session-dir-ok))
 (define *excluded* (box #f))
 
 (define (is-tree? buf)

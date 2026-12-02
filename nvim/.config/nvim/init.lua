@@ -22,35 +22,22 @@ vim.opt.runtimepath:prepend(config_root)
 require("state").config_root = config_root
 
 -- Preserve initialization order; shared functions are defined before events run.
-require("options")
-require("bigfile")
-require("keymaps")
-require("theme")
-require("statusline")
-require("indent")
-require("explorer")
-require("completion")
-require("navigation")
-require("buffers")
-require("project")
-require("jobs")
-require("pickers")
-require("search")
-require("editing")
-require("terminal")
-require("session")
-require("dashboard")
-require("git")
-require("project_watch")
-require("format")
-require("tags")
-require("lsp")
-require("outline")
-require("diagnostics")
-require("syntax")
-require("context")
-require("breadcrumbs")
-require("whichkey")
+-- One failing module (e.g. Neovim's own vim.lsp creating its log dir in a read-only state
+-- home) reports its error and the rest still load.
+for _, mod in ipairs({
+	"options", "bigfile", "keymaps", "theme", "statusline", "indent",
+	"explorer", "completion", "navigation", "buffers", "project", "jobs",
+	"pickers", "search", "editing", "terminal", "session", "dashboard",
+	"git", "project_watch", "format", "tags", "lsp", "outline",
+	"diagnostics", "syntax", "context", "breadcrumbs", "whichkey",
+}) do
+	local ok, err = pcall(require, mod)
+	if not ok then
+		vim.schedule(function()
+			vim.notify("config module " .. mod .. " failed: " .. tostring(err), vim.log.levels.ERROR)
+		end)
+	end
+end
 
 -- FLASH integration; reusable peerpad code lives in lua/peerpad/.
 require("peerpad.config")

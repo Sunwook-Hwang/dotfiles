@@ -44,7 +44,16 @@
 (define undo-dir
   (string-append (or (env-get "XDG_STATE_HOME") (fn-call "expand" "~/.local/state"))
                  "/nvim/undo"))
-(fn-call "mkdir" undo-dir "p")
+;; An unwritable state home (read-only or shared server) must not abort the config: turn
+;; persistent undo off with one warning instead.
+(define undo-ok
+  (with-handler (lambda (_e) #f)
+                (fn-call "mkdir" undo-dir "p")
+                (= (fn-call "isdirectory" undo-dir) 1)))
+(unless undo-ok
+  (schedule (lambda ()
+              (nvim_notify (string-append "Persistent undo off: cannot create " undo-dir)
+                           (log-level 'warn) (hash)))))
 
 (define use-osc52
   (or (not (not (env-get "SSH_CONNECTION")))
@@ -106,7 +115,7 @@
     "termguicolors" #t
     "title" #t
     "undodir" undo-dir
-    "undofile" #t
+    "undofile" undo-ok
     "updatetime" 250
     "writebackup" #f
     "expandtab" #t

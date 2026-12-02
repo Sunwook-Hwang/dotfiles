@@ -3,8 +3,8 @@ local shared = require("state")
 
 -- Share file sessions with Pack; auxiliary windows and mode-specific options stay local.
 local session_dir = (vim.env.XDG_STATE_HOME or vim.fn.expand("~/.local/state")) .. "/nvim/sessions/"
-vim.fn.mkdir(session_dir, "p")
-local save_session = true
+-- An unwritable state home turns session saving off instead of aborting the config.
+local save_session = pcall(vim.fn.mkdir, session_dir, "p") and vim.fn.isdirectory(session_dir) == 1
 local function is_tree(buf)
 	local name = vim.api.nvim_buf_get_name(buf)
 	return vim.bo[buf].filetype == "flash-explorer"

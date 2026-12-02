@@ -167,7 +167,7 @@ function shared.tag_context(buf)
 end
 local function tag_project(root)
 	if not shared.tag_projects[root] then
-		vim.fn.mkdir(shared.nopack_data .. "/tags", "p")
+		pcall(vim.fn.mkdir, shared.nopack_data .. "/tags", "p")
 		shared.tag_projects[root] = {
 			path = shared.nopack_data .. "/tags/" .. vim.fn.sha256(root),
 			pending = {},
