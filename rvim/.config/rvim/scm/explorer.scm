@@ -74,6 +74,7 @@
 (define *saving* (box #f))
 (define *locks* (box #f))
 (define *tree-ns* (nvim_create_namespace "flash-directory-tree"))
+(define *row-ns* (nvim_create_namespace "flash-directory-rows"))
 (define *window-options* (box (hash)))
 (define *ui-options* '("conceallevel" "concealcursor" "wrap" "winbar" "foldenable" "spell" "cursorcolumn" "list"))
 
@@ -186,13 +187,115 @@
   (define st (hash-try-get (unbox *states*) buf))
   (if st (unbox (hash-ref st "root")) ""))
 
+(define (buf-state buf) (hash-ref (unbox *states*) buf))
+
+;; Each row with an ID keeps a reference: its text as last rendered or pasted, on a
+;; mark that deleting the row invalidates (and undo restores). Leading spaces of a
+;; name are written as %20, so spaces before a name's text are indentation unless an
+;; edit removed the name's first word ("ab  dd.txt" -> "  dd.txt"): text matching the
+;; end of the reference name is still the name, and only spaces before it are indent.
+(define (track-row! buf idx line indent)
+  (define m (string/match line "^/(%d+) (.*)$"))
+  (when (vector? m)
+    (define mark (nvim_buf_set_extmark buf *row-ns* idx 0 (hash "invalidate" #t)))
+    (define refs (hash-ref (buf-state buf) "refs"))
+    (set-box! refs (hash-insert (unbox refs) mark
+                                (hash "id" (string->number (vector-ref m 0))
+                                      "label" (vector-ref m 1)
+                                      "indent" indent)))))
+
+(define (line-id line)
+  (define m (string/match line "^/(%d+) "))
+  (and m (string->number m)))
+
+;; References of lines (a list; buffer rows first...), by 1-based position: the
+;; newest valid mark whose reference has the row's ID.
+(define (row-refs buf first lines)
+  (define n (length lines))
+  (if (= n 0)
+      (hash)
+      (let ([texts (list->vector lines)]
+            [all (unbox (hash-ref (buf-state buf) "refs"))])
+        (foldl
+          (lambda (mark acc)
+            (define id (vector-ref mark 0))
+            (define index (+ (- (vector-ref mark 1) first) 1))
+            (define ref (hash-try-get all id))
+            (if (and ref (<= 1 index n)
+                     (not (hash-try-get (vector-ref mark 3) "invalid"))
+                     (equal? (line-id (vector-ref texts (- index 1))) (hash-ref ref "id"))
+                     (let ([seen (hash-try-get acc index)]) (or (not seen) (< (car seen) id))))
+                (hash-insert acc index (cons id ref))
+                acc))
+          (hash)
+          (vector->list (nvim_buf_get_extmarks buf *row-ns* (vector first 0) (vector (+ first n -1) -1)
+                                               (hash "details" #t)))))))
+
+(define (row-ref refs index)
+  (define hit (hash-try-get refs index))
+  (and hit (cdr hit)))
+
+(define (common-suffix label ref)
+  (define old (hash-ref ref "label"))
+  (define size (- (string/byte-len old) (hash-ref ref "indent")))
+  (define len (string/byte-len label))
+  (let loop ([k 0])
+    (if (and (< k size) (< k len)
+             (= (string/byte label (- -1 k)) (string/byte old (- -1 k))))
+        (loop (+ k 1))
+        k)))
+
+;; Leading spaces of a row label that are indentation.
+(define (label-indent label ref)
+  (define lead (string-length (string/match label "^ *")))
+  (define len (string/byte-len label))
+  (if (or (not ref) (= lead 0))
+      lead
+      (let ([suffix (common-suffix label ref)])
+        (if (>= suffix (- len lead))
+            (min lead (- len suffix))
+            ;; The name's end was edited too ("  dd.txtx"): spaces that precede the
+            ;; name's first character inside the old name are still the name's own.
+            (let ([first (string/sub label (+ lead 1) (+ lead 1))]
+                  [name (string/sub (hash-ref ref "label") (+ (hash-ref ref "indent") 1))])
+              (let loop ([own lead])
+                (cond
+                  [(= own 0) lead]
+                  [(and (even? (- lead own))
+                        (string/find name (string-append (make-string own #\space) first) 2 #t))
+                   (- lead own)]
+                  [else (loop (- own 1))])))))))
+
+;; The native row parser reads every leading space as indent, so a name's own
+;; leading spaces go to it as %20, as rendering writes them. Returns the lines and,
+;; by 0-based row, the bytes each rewrite added.
+(define (encode-leftover-spaces buf first lines)
+  (define refs (row-refs buf first lines))
+  (let loop ([ls lines] [i 1] [out '()] [grown (hash)])
+    (if (null? ls)
+        (cons (list->vector (reverse out)) grown)
+        (let* ([line (car ls)]
+               [m (string/match line "^(/%d+ )(.*)$")]
+               [label (and (vector? m) (vector-ref m 1))]
+               [lead (if label (string-length (string/match label "^ *")) 0)]
+               [indent (if label (label-indent label (row-ref refs i)) 0)]
+               [own (- lead indent)])
+          (if (> own 0)
+              (loop (cdr ls) (+ i 1)
+                    (cons (string-append (vector-ref m 0) (make-string indent #\space)
+                                         (string/rep "%20" own) (string/sub label (+ lead 1)))
+                          out)
+                    (hash-insert grown (+ first i -1) (* 2 own)))
+              (loop (cdr ls) (+ i 1) (cons line out) grown))))))
+
 (define (tree-rows buf)
   (define st (hash-ref (unbox *states*) buf))
   (define tick (nvim_buf_get_changedtick buf))
   (if (equal? (unbox (hash-ref st "tick")) tick)
       (values (unbox (hash-ref st "rows")) (unbox (hash-ref st "row_error")))
       (let* ([parsed (explorer/parse-rows (unbox (hash-ref st "root"))
-                                          (nvim_buf_get_lines buf 0 -1 #f))]
+                                          (car (encode-leftover-spaces
+                                                 buf 0 (vector->list (nvim_buf_get_lines buf 0 -1 #f)))))]
              [rows (hash-ref parsed "rows")]
              [paths (hash-ref parsed "path_rows")]
              [failure (hash-ref parsed "error")])
@@ -200,28 +303,14 @@
         (set-box! (hash-ref st "rows") rows)
         (set-box! (hash-ref st "path_rows") paths)
         (set-box! (hash-ref st "row_error") failure)
-        (set-box! (hash-ref st "depths")
-                  (foldl (lambda (row acc)
-                           (define id (hash-try-get row "id"))
-                           (if id (hash-insert acc id (hash-ref row "depth")) acc))
-                         (unbox (hash-ref st "depths"))
-                         (hash-values->list rows)))
         (values rows failure))))
 
-;; Byte column where a row's name starts: the hidden "/<id> " plus its depth's indent.
-;; Not every leading space is indent: 0cw on "a b" leaves "/3  b" until the new
-;; word is typed; that row does not parse, so it keeps the depth it last had.
+;; Byte column where a row's name starts: the hidden "/<id> " plus its indent.
 (define (name-column buf idx line)
-  (define m (string/match line "^/(%d+) ( *)"))
+  (define m (string/match line "^(/%d+ )(.*)$"))
   (and (vector? m)
-       (let* ([id (vector-ref m 0)]
-              [spaces (string-length (vector-ref m 1))]
-              [row (hash-try-get (car (tree-rows buf)) idx)]
-              [depth (if row
-                         (hash-ref row "depth")
-                         (hash-try-get (unbox (hash-ref (hash-ref (unbox *states*) buf) "depths"))
-                                       (string->number id)))])
-         (+ (string-length id) 2 (if depth (min (* depth 2) spaces) spaces)))))
+       (+ (string-length (vector-ref m 0))
+          (label-indent (vector-ref m 1) (row-ref (row-refs buf (- idx 1) (list line)) 1)))))
 
 (define (explorer-path buf index)
   (if (not (hash-contains? (unbox *states*) buf))
@@ -257,11 +346,21 @@
       (apply-tree-marks! buf precomputed-marks)
       (let* ([rows (car (tree-rows buf))]
              [st (hash-ref (unbox *states*) buf)]
-             [marks (explorer/draw-marks (nvim_buf_get_lines buf first last #f)
+             [encoded (encode-leftover-spaces buf first (vector->list (nvim_buf_get_lines buf first last #f)))]
+             [marks (explorer/draw-marks (car encoded)
                                          (unbox (hash-ref st "ignored"))
                                          rows
                                          first)])
-        (apply-tree-marks! buf marks))))
+        ;; Dimming ends at the real line end, not the %20-encoded one.
+        (apply-tree-marks!
+          buf
+          (map (lambda (m)
+                 (define grown (hash-try-get (cdr encoded) (list-ref m 0)))
+                 (if grown
+                     (list (list-ref m 0) (list-ref m 1) (list-ref m 2) (list-ref m 3) (list-ref m 4)
+                           (- (list-ref m 5) grown))
+                     m))
+               marks)))))
 
 (define (select-file! buf)
   (define st (hash-ref (unbox *states*) buf))
@@ -346,6 +445,13 @@
         (set-box! (hash-ref st "rendering") #f)
         (bo-set buf "undolevels" ul)
         (bo-set buf "modifiable" mod))
+      (nvim_buf_clear_namespace buf *row-ns* 0 -1)
+      (set-box! (hash-ref st "refs") (hash))
+      (set-box! (hash-ref st "tick") #f)
+      (let loop ([ls lines] [i 0])
+        (unless (null? ls)
+          (track-row! buf i (car ls) (string-length (or (string/match (car ls) "^/%d+ ( *)") "")))
+          (loop (cdr ls) (+ i 1))))
       (bo-set buf "modified" #f)
       (when changed?
         (draw-tree! buf 0 (length lines) marks)
@@ -952,7 +1058,7 @@
                   "rows" (box (hash))
                   "path_rows" (box (hash))
                   "row_error" (box #f)
-                  "depths" (box (hash))
+                  "refs" (box (hash))
                   "redraw" (box #f)))
           (set-box! *states* (hash-insert (unbox *states*) buf st))
           (nvim_buf_set_name buf (string-append "flash://" root))
@@ -982,6 +1088,21 @@
                                  (cdr pair)))
                 (hash "buf" buf "expr" #t "desc" "Edit filename without its ID")))
             '(("0" . "") ("^" . "") ("<Home>" . "") ("I" . "i") ("cc" . "C") ("S" . "C")))
+          ;; A register line is the text of a row that may since have been deleted, so
+          ;; use the reference of that ID (deleted rows' too) that best matches it.
+          (define (yanked-indent line)
+            (define m (string/match line "^/(%d+) (.*)$"))
+            (define label (if (vector? m) (vector-ref m 1) line))
+            (define id (and (vector? m) (string->number (vector-ref m 0))))
+            (define best
+              (foldl (lambda (ref acc)
+                       (if (equal? (hash-ref ref "id") id)
+                           (let ([size (common-suffix label ref)])
+                             (if (or (not acc) (> size (car acc))) (cons size ref) acc))
+                           acc))
+                     #f
+                     (if id (hash-values->list (unbox (hash-ref st "refs"))) '())))
+            (label-indent label (and best (cdr best))))
           (for-each
             (lambda (key)
               (bmap key
@@ -995,9 +1116,7 @@
                           (cmd (string-append "normal! \"" reg (number->string cnt) key))
                           (let* ([contents (vector->list (fn-call "getreg" reg 1 #t))]
                                  [first (if (null? contents) "" (car contents))]
-                                 [lbl (or (string/match first "^/%d+ (.*)$") first)]
-                                 [depth (floor (/ (string-length (or (string/match lbl "^ *") "")) 2))]
-                                 [delta (- (if row (hash-ref row "depth") 0) depth)])
+                                 [delta (- (* 2 (if row (hash-ref row "depth") 0)) (yanked-indent first))])
                             (when (and (equal? key "p") row (hash-ref row "directory"))
                               (let loop ([i idx])
                                 (define nxt (hash-try-get rows (+ i 1)))
@@ -1005,21 +1124,26 @@
                                     (loop (+ i 1))
                                     (begin (set! idx i) (nvim_win_set_cursor 0 (vector i 0))))))
                             (cmd (string-append "normal! \"" reg (number->string cnt) key))
+                            (define start (if (equal? key "p") idx (- idx 1)))
+                            (define pasted (vector->list (nvim_buf_get_lines buf start (+ start (* (length contents) cnt)) #f)))
+                            ;; (indent . line) per pasted line
+                            (define adjusted
+                              (map (lambda (line)
+                                     (define pm (string/match line "^(/%d+ )(.*)$"))
+                                     (define p (if (vector? pm) (vector-ref pm 0) ""))
+                                     (define rest (if (vector? pm) (vector-ref pm 1) line))
+                                     (define ind (yanked-indent line))
+                                     (define new (max 0 (+ ind delta)))
+                                     (cons new (string-append p (make-string new #\space) (string/sub rest (+ ind 1)))))
+                                   pasted))
                             (unless (= delta 0)
-                              (define start (if (equal? key "p") idx (- idx 1)))
-                              (define pasted (vector->list (nvim_buf_get_lines buf start (+ start (* (length contents) cnt)) #f)))
-                              (define adjusted
-                                (map (lambda (line)
-                                       (define pm (string/match line "^(/%d+ )(.*)$"))
-                                       (define p (if (vector? pm) (vector-ref pm 0) ""))
-                                       (define rest (if (vector? pm) (vector-ref pm 1) line))
-                                       (define im (string/match rest "^( *)(.*)$"))
-                                       (define ind (if (vector? im) (vector-ref im 0) ""))
-                                       (define nm (if (vector? im) (vector-ref im 1) rest))
-                                       (string-append p (make-string (max 0 (+ (string-length ind) (* delta 2))) #\space) nm))
-                                     pasted))
                               (cmd "undojoin")
-                              (nvim_buf_set_lines buf start (+ start (length adjusted)) #f adjusted)))))
+                              (nvim_buf_set_lines buf start (+ start (length adjusted)) #f (map cdr adjusted)))
+                            (let loop ([as adjusted] [i start])
+                              (unless (null? as)
+                                (track-row! buf i (cdr (car as)) (car (car as)))
+                                (loop (cdr as) (+ i 1))))
+                            (set-box! (hash-ref st "tick") #f))))
                     "Paste entries at current tree depth"))
             '("p" "P"))
           (for-each

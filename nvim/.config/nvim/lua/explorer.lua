@@ -30,6 +30,7 @@ local copied_ids = {} -- retain identities that may still be in named/numbered r
 local group = vim.api.nvim_create_augroup("flash-directory", { clear = true })
 local saving, locks
 local tree_ns = vim.api.nvim_create_namespace("flash-directory-tree")
+local row_ns = vim.api.nvim_create_namespace("flash-directory-rows")
 local function close_help(buf)
 	local state = states[buf]
 	local help = state and state.help
@@ -189,6 +190,63 @@ end
 function M.root(buf)
 	return states[buf] and states[buf].root or ""
 end
+-- Each row with an ID keeps a reference: its text as last rendered or pasted, on a
+-- mark that deleting the row invalidates (and undo restores). Leading spaces of a
+-- name are written as %20, so spaces before a name's text are indentation unless an
+-- edit removed the name's first word ("ab  dd.txt" -> "  dd.txt"): text matching the
+-- end of the reference name is still the name, and only spaces before it are indent.
+local function track_row(buf, index, line, indent)
+	local id = tonumber(line:match("^/(%d+) "))
+	if id then
+		local mark = vim.api.nvim_buf_set_extmark(buf, row_ns, index, 0, { invalidate = true })
+		states[buf].refs[mark] = { id = id, label = line:match("^/%d+ (.*)$"), indent = indent }
+	end
+end
+-- References of lines[i] (buffer row first + i), newest valid mark with the row's ID.
+local function row_refs(buf, first, lines)
+	local refs, newest = {}, {}
+	if #lines == 0 then
+		return refs
+	end
+	local marks = vim.api.nvim_buf_get_extmarks(buf, row_ns, { first, 0 }, { first + #lines - 1, -1 }, { details = true })
+	for _, mark in ipairs(marks) do
+		local ref, index = states[buf].refs[mark[1]], mark[2] - first + 1
+		if ref and lines[index] and not mark[4].invalid and (newest[index] or 0) < mark[1] then
+			if tonumber(lines[index]:match("^/(%d+) ")) == ref.id then
+				refs[index], newest[index] = ref, mark[1]
+			end
+		end
+	end
+	return refs
+end
+local function common_suffix(label, ref)
+	local old, size = ref.label, #ref.label - ref.indent
+	local suffix = 0
+	while suffix < size and suffix < #label and label:byte(-1 - suffix) == old:byte(-1 - suffix) do
+		suffix = suffix + 1
+	end
+	return suffix
+end
+-- Leading spaces of a row label that are indentation.
+local function label_indent(label, ref)
+	local lead = #label:match("^ *")
+	if not ref or lead == 0 then
+		return lead
+	end
+	local suffix = common_suffix(label, ref)
+	if suffix >= #label - lead then
+		return math.min(lead, #label - suffix)
+	end
+	-- The name's end was edited too ("  dd.txtx"): spaces that precede the name's
+	-- first character inside the old name are still the name's own.
+	local first, name = label:sub(lead + 1, lead + 1), ref.label:sub(ref.indent + 1)
+	for own = lead, 1, -1 do
+		if (lead - own) % 2 == 0 and name:find(string.rep(" ", own) .. first, 2, true) then
+			return lead - own
+		end
+	end
+	return lead
+end
 -- Parse each edited tree once per changedtick; cursor and Git drawing reuse it.
 local function tree_rows(buf)
 	local state = states[buf]
@@ -197,11 +255,14 @@ local function tree_rows(buf)
 		return state.rows, state.row_error
 	end
 	local rows, paths, parents, failure = {}, {}, { [0] = state.root }
-	for index, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local refs = row_refs(buf, 0, lines)
+	for index, line in ipairs(lines) do
 		if line ~= "" then
 			local id, label = line:match("^/(%d+) (.*)$")
 			label = label or line
-			local spaces, name = label:match("^( *)(.*)$")
+			local indent = label_indent(label, refs[index])
+			local spaces, name = label:sub(1, indent), label:sub(indent + 1)
 			local depth = #spaces / 2
 			local directory = name:sub(-1) == "/"
 			name = decode(directory and name:sub(1, -2) or name)
@@ -219,9 +280,6 @@ local function tree_rows(buf)
 			end
 			local target = vim.fs.joinpath(parents[depth], name)
 			rows[index] = { id = tonumber(id), target = target, directory = directory, depth = depth }
-			if id then
-				state.depths[tonumber(id)] = depth
-			end
 			paths[target] = index
 			for level in pairs(parents) do
 				if level > depth then
@@ -236,17 +294,10 @@ local function tree_rows(buf)
 	state.tick, state.rows, state.path_rows, state.row_error = tick, rows, paths, failure
 	return rows, failure
 end
--- Byte column where a row's name starts: the hidden "/<id> " plus its depth's indent.
--- Not every leading space is indent: 0cw on "a b" leaves "/3  b" until the new
--- word is typed; that row does not parse, so it keeps the depth it last had.
+-- Byte column where a row's name starts: the hidden "/<id> " plus its indent.
 local function name_column(buf, index, line)
-	local id, spaces = line:match("^/(%d+) ( *)")
-	if not id then
-		return nil
-	end
-	local row = tree_rows(buf)[index]
-	local depth = row and row.depth or states[buf].depths[tonumber(id)]
-	return #id + 2 + (depth and math.min(depth * 2, #spaces) or #spaces)
+	local prefix, label = line:match("^(/%d+ )(.*)$")
+	return prefix and #prefix + label_indent(label, row_refs(buf, index - 1, { line })[1])
 end
 function M.path(buf, index)
 	local row = states[buf] and tree_rows(buf)[index]
@@ -258,10 +309,12 @@ local function draw_tree(buf, first, last)
 	local finish = last == vim.api.nvim_buf_line_count(buf) and -1 or last
 	vim.api.nvim_buf_clear_namespace(buf, tree_ns, first, finish)
 	local rows = tree_rows(buf)
-	for offset, line in ipairs(vim.api.nvim_buf_get_lines(buf, first, last, false)) do
+	local lines = vim.api.nvim_buf_get_lines(buf, first, last, false)
+	local refs = row_refs(buf, first, lines)
+	for offset, line in ipairs(lines) do
 		local label = line:match("^/%d+ (.*)$")
 		label = label or line
-		local spaces = label:match("^ *")
+		local spaces = label:sub(1, label_indent(label, refs[offset]))
 		local depth = math.floor(#spaces / 2)
 		local index = first + offset - 1
 		local prefix = #(line:match("^/%d+ ") or "")
@@ -431,6 +484,11 @@ local function render(buf)
 		vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 		states[buf].rendering = nil
 		vim.bo[buf].undolevels, vim.bo[buf].modifiable = undolevels, modifiable
+	end
+	vim.api.nvim_buf_clear_namespace(buf, row_ns, 0, -1)
+	state.refs, state.tick = {}, nil
+	for index, line in ipairs(lines) do
+		track_row(buf, index - 1, line, #(line:match("^/%d+ ( *)") or ""))
 	end
 	vim.bo[buf].modified = false
 	if changed then
@@ -1104,7 +1162,7 @@ function M.open(root, sidebar, file)
 			ignored = {},
 			sort = "name",
 			reverse = false,
-			depths = {},
+			refs = {},
 		}
 		vim.api.nvim_buf_set_name(buf, "flash://" .. root)
 		vim.bo[buf].buftype = "acwrite"
@@ -1128,6 +1186,20 @@ function M.open(root, sidebar, file)
 				return (column and (column + 1) .. "|" or "0") .. action
 			end, { buf = buf, expr = true, desc = "Edit filename without its ID" })
 		end
+		-- A register line is the text of a row that may since have been deleted, so
+		-- use the reference of that ID (deleted rows' too) that best matches it.
+		local function yanked_indent(buf, line)
+			local id, label = line:match("^/(%d+) (.*)$")
+			label = label or line
+			local best, size = nil, -1
+			for _, ref in pairs(id and states[buf].refs or {}) do
+				local suffix = ref.id == tonumber(id) and common_suffix(label, ref) or -1
+				if suffix > size then
+					best, size = ref, suffix
+				end
+			end
+			return label_indent(label, best)
+		end
 		for _, key in ipairs({ "p", "P" }) do
 			map(key, function()
 				local index = vim.fn.line(".")
@@ -1139,9 +1211,7 @@ function M.open(root, sidebar, file)
 				end
 				local contents = vim.fn.getreg(register, 1, true)
 				local first = contents[1] or ""
-				local label = first:match("^/%d+ (.*)$") or first
-				local depth = #label:match("^ *") / 2
-				local delta = (row and row.depth or 0) - depth
+				local delta = (row and row.depth or 0) * 2 - yanked_indent(buf, first)
 				if key == "p" and row and row.directory then
 					local rows = tree_rows(buf)
 					while rows[index + 1] and rows[index + 1].depth > row.depth do
@@ -1150,19 +1220,24 @@ function M.open(root, sidebar, file)
 					vim.api.nvim_win_set_cursor(0, { index, 0 })
 				end
 				vim.cmd.normal({ args = { '"' .. register .. count .. key }, bang = true })
-				if delta == 0 then
-					return
-				end
 				local start = key == "p" and index or index - 1
 				local lines = vim.api.nvim_buf_get_lines(buf, start, start + #contents * count, false)
+				local indents = {}
 				for i, line in ipairs(lines) do
 					local prefix, text = line:match("^(/%d+ )(.*)$")
 					prefix, text = prefix or "", text or line
-					local indent, name = text:match("^( *)(.*)$")
-					lines[i] = prefix .. string.rep(" ", math.max(0, #indent + delta * 2)) .. name
+					local indent = yanked_indent(buf, line)
+					indents[i] = math.max(0, indent + delta)
+					lines[i] = prefix .. string.rep(" ", indents[i]) .. text:sub(indent + 1)
 				end
-				vim.cmd("undojoin")
-				vim.api.nvim_buf_set_lines(buf, start, start + #lines, false, lines)
+				if delta ~= 0 then
+					vim.cmd("undojoin")
+					vim.api.nvim_buf_set_lines(buf, start, start + #lines, false, lines)
+				end
+				for i, line in ipairs(lines) do
+					track_row(buf, start + i - 1, line, indents[i])
+				end
+				states[buf].tick = nil
 			end, "Paste entries at current tree depth")
 		end
 		for _, key in ipairs({ "o", "O" }) do
