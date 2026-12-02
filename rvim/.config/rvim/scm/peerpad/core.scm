@@ -553,7 +553,7 @@
   (nvim_buf_attach
     buf #f
     (hash "on_bytes"
-          (lambda (_ev _b _tick row col start _or _oc removed added-rows added-col)
+          (lambda (_ev _b _tick row col start _or _oc removed added-rows added-col _added-bytes)
             (cond
               [(unbox (hash-ref session "disabled")) #t]
               [(unbox (hash-ref session "applying")) #f]
