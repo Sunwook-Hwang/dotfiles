@@ -49,8 +49,20 @@
                  (hash "link" (car links) "default" #t))
     (loop (cdr links) (+ i 1))))
 
-(define (pp-notify msg (level #f))
+(define (pp-say msg (level #f))
   (notify (string-append "Peerpad: " msg) (or level (log-level 'info))))
+
+;; Peerpad's own info notices (sharing started, connected, ...) are cut to fit the command line,
+;; so they never raise a hit-enter prompt; :PeerpadStatus still prints in full.
+(define (pp-notify msg (level #f))
+  (define text (string-append "Peerpad: " msg))
+  (define room (- (go-get "columns") 13))
+  (if (or level (string-contains? text "\n") (<= (fn-call "strdisplaywidth" text) room))
+      (pp-say msg level)
+      (notify (let fit ([n (- (fn-call "strchars" text) 1)])
+                (define cut (string-append (fn-call "strcharpart" text 0 n) "…"))
+                (if (or (<= n 1) (<= (fn-call "strdisplaywidth" cut) room)) cut (fit (- n 1))))
+              (log-level 'info))))
 
 (define (close-handle! h)
   (when (and h (not (uv-is-closing h)))
@@ -1060,9 +1072,9 @@
 (define (peerpad-core-status (_args '()))
   (define session (unbox *client*))
   (when (and (unbox *server*) (unbox *join-hint*))
-    (pp-notify (string-append "Join: " (unbox *join-hint*))))
+    (pp-say (string-append "Join: " (unbox *join-hint*))))
   (if (not session)
-      (pp-notify (if (unbox *server*) "Server running; local client disconnected" "Not sharing"))
+      (pp-say (if (unbox *server*) "Server running; local client disconnected" "Not sharing"))
       (let* ([header (string-append (if (unbox *server*) "Owner" "Guest")
                                     ", revision " (number->string (unbox (hash-ref session "revision")))
                                     ", pending edits " (number->string (length (unbox (hash-ref session "queue")))))]
@@ -1075,7 +1087,7 @@
                                     " at line " (number->string (+ (vector-ref pos 0) 1))
                                     ", column " (number->string (+ (vector-ref pos 1) 1))))
                    (hash-keys->list peers))])
-        (pp-notify (string-join (cons header peer-lines) "\n")))))
+        (pp-say (string-join (cons header peer-lines) "\n")))))
 
 (nvim_create_autocmd
   "VimLeavePre"

@@ -21,8 +21,25 @@ for i, link in ipairs({
 	vim.api.nvim_set_hl(0, "LiveSharePeer" .. i, { link = link, default = true })
 end
 
-local function notify(message, level)
+local function say(message, level)
 	vim.notify("Peerpad: " .. message, level or vim.log.levels.INFO)
+end
+
+-- Peerpad's own info notices (sharing started, connected, ...) are cut to fit the command line,
+-- so they never raise a hit-enter prompt; :PeerpadStatus still prints in full.
+local function notify(message, level)
+	local text = "Peerpad: " .. message
+	local room = vim.o.columns - 13
+	if level or text:find("\n") or vim.fn.strdisplaywidth(text) <= room then
+		return say(message, level)
+	end
+	local n = vim.fn.strchars(text) - 1
+	local cut = text
+	repeat
+		cut = vim.fn.strcharpart(text, 0, n) .. "…"
+		n = n - 1
+	until n <= 1 or vim.fn.strdisplaywidth(cut) <= room
+	vim.notify(cut, vim.log.levels.INFO)
 end
 
 local function close(handle)
@@ -1129,10 +1146,10 @@ end
 
 function M.status()
 	if server and join_hint then
-		notify("Join: " .. join_hint)
+		say("Join: " .. join_hint)
 	end
 	if not client then
-		notify(server and "Server running; local client disconnected" or "Not sharing")
+		say(server and "Server running; local client disconnected" or "Not sharing")
 		return
 	end
 	local lines = {
@@ -1146,7 +1163,7 @@ function M.status()
 		local row, col = unpack(vim.api.nvim_buf_get_extmark_by_id(client.buf, cursor_ns, peer.mark, {}))
 		lines[#lines + 1] = ("  %s at line %d, column %d"):format(peer.label, row + 1, col + 1)
 	end
-	notify(table.concat(lines, "\n"))
+	say(table.concat(lines, "\n"))
 end
 
 vim.api.nvim_create_autocmd("VimLeavePre", {
