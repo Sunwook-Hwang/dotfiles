@@ -89,7 +89,7 @@
     [else (string-join (vector->list (fn-call "readfile" path "b")) "\n")]))
 
 (define (document-valid! text)
-  (unless (and (<= (string-length text) *limit*) (ends-with? text "\n"))
+  (unless (and (<= (op-len text) *limit*) (ends-with? text "\n"))
     (error! "Invalid shared document")))
 
 (define (make-channel socket receive disconnected)
@@ -131,7 +131,7 @@
   (define (send! msg)
     (unless (unbox closed-box)
       (define frame (string-append (json-encode msg) "\n"))
-      (if (> (+ (uv-tcp-get-write-queue-size socket) (string-length frame)) (* 4 *limit*))
+      (if (> (+ (uv-tcp-get-write-queue-size socket) (op-len frame)) (* 4 *limit*))
           (stop! "Connection cannot keep up; local text was retained")
           (with-handler
             (lambda (err) (stop! (error-text err)))
@@ -209,7 +209,7 @@
                        (<= (length (hash-ref info "hosts")) 32)
                        (let hloop ([hs (hash-ref info "hosts")])
                          (cond [(null? hs) #t]
-                               [(and (string? (car hs)) (<= (string-length (car hs)) 255)
+                               [(and (string? (car hs)) (<= (op-len (car hs)) 255)
                                      (string/match (car hs) "^[%w%.:%-_]+$"))
                                 (hloop (cdr hs))]
                                [else #f])))
@@ -301,7 +301,7 @@
             (when (list? (uv-fs-fchown fd (uv-getuid) (hash-ref st "gid")))
               (pp-notify "Cannot give the share file the source's group; group members cannot join" (log-level 'warn))))
           (checked (uv-fs-fchmod fd mode))
-          (unless (equal? (uv-fs-write fd info 0) (string-length info))
+          (unless (equal? (uv-fs-write fd info 0) (op-len info))
             (error! "Incomplete session file write")))
         (uv-fs-close fd)
         (define link-res (and (not (unbox write-err)) (uv-fs-link temp file)))
@@ -356,7 +356,7 @@
     (foldl (lambda (pending acc) (op-move acc pending)) offset0 (unbox (hash-ref session "queue"))))
   (define text (unbox (hash-ref session "text")))
   (define buf (unbox (hash-ref session "buf")))
-  (define peer-position (op-position text (min offset (- (string-length text) 1))))
+  (define peer-position (op-position text (min offset (- (op-len text) 1))))
   (define row (list-ref peer-position 0))
   (define col (list-ref peer-position 1))
   (define line (car (vector->list (nvim_buf_get_lines buf row (+ row 1) #t))))
@@ -368,7 +368,7 @@
           "virt_text" (list (list (string-append " " label " ") hl))
           "virt_text_pos" "eol"))
   (define opts2 (if (and prev (hash-try-get prev "mark")) (hash-insert opts "id" (hash-ref prev "mark")) opts))
-  (define opts3 (if (< col (string-length line)) (hash-insert opts2 "end_col" (+ col 1)) opts2))
+  (define opts3 (if (< col (op-len line)) (hash-insert opts2 "end_col" (op-char-end line col)) opts2))
   (define mark (nvim_buf_set_extmark buf *cursor-ns* row col opts3))
   (set-box! (hash-ref session "peers")
             (hash-insert peers id (hash "label" label "mark" mark))))
@@ -407,8 +407,8 @@
   (document-valid! after)
   (unless (equal? before after)
     (define edits
-      (op-difference (substring before 0 (- (string-length before) 1))
-                     (substring after 0 (- (string-length after) 1))))
+      (op-difference (op-slice before 0 (- (op-len before) 1))
+                     (op-slice after 0 (- (op-len after) 1))))
     (define first (list-ref edits 0))
     (define removed (list-ref edits 1))
     (define inserted (list-ref edits 2))
@@ -435,7 +435,7 @@
     (set-box! (hash-ref session "text") after)
     (for-each
       (lambda (pair)
-        (define cursor-position (op-position after (min (cdr pair) (- (string-length after) 1))))
+        (define cursor-position (op-position after (min (cdr pair) (- (op-len after) 1))))
         (define nr (list-ref cursor-position 0))
         (define nc (list-ref cursor-position 1))
         (nvim_win_set_cursor (car pair) (vector (+ nr 1) nc)))
@@ -503,7 +503,7 @@
     [else
      (define src (hash-ref owner "source"))
      (define otext (unbox (hash-ref owner "text")))
-     (nvim_buf_set_lines src 0 -1 #f (split-many (substring otext 0 (- (string-length otext) 1)) "\n"))
+     (nvim_buf_set_lines src 0 -1 #f (split-many (op-slice otext 0 (- (op-len otext) 1)) "\n"))
      (set-box! (hash-ref owner "source_tick") (nvim_buf_get_changedtick src))
      (define err-box (box #f))
      (with-handler
@@ -537,7 +537,7 @@
   (bo-set buf "undofile" #f)
   (bo-set buf "undolevels" -1)
   (bo-set buf "modeline" #f)
-  (nvim_buf_set_lines buf 0 -1 #f (split-many (substring text 0 (- (string-length text) 1)) "\n"))
+  (nvim_buf_set_lines buf 0 -1 #f (split-many (op-slice text 0 (- (op-len text) 1)) "\n"))
   (bo-set buf "filetype" (hash-ref msg "filetype"))
   (bo-set buf "modified" #f)
   (b-set buf "live_shared" #t)
@@ -576,19 +576,19 @@
                  (if (< finish count)
                      (let* ([rev (reverse lines0)]
                             [end-col (if (= added-rows 0) (+ col added-col) added-col)])
-                       (reverse (cons (substring (car rev) 0 end-col) (cdr rev))))
+                       (reverse (cons (op-slice (car rev) 0 end-col) (cdr rev))))
                      (append lines0 '(""))))
-               (define lines2 (cons (substring (car lines1) col (string-length (car lines1))) (cdr lines1)))
+               (define lines2 (cons (op-slice (car lines1) col (op-len (car lines1))) (cdr lines1)))
                (define inserted (string-join lines2 "\n"))
                (define cur-text (unbox (hash-ref session "text")))
-               (define operation (op-splice (string-length cur-text) start removed inserted))
+               (define operation (op-splice (op-len cur-text) start removed inserted))
                (define after
                  (with-handler
                    (lambda (_e) #f)
                    (define a (op-apply cur-text operation))
                    (document-valid! a)
-                   (when (= (+ start removed) (string-length cur-text))
-                     (unless (equal? a (string-append (substring cur-text 0 start) inserted))
+                   (when (= (+ start removed) (op-len cur-text))
+                     (unless (equal? a (string-append (op-slice cur-text 0 start) inserted))
                        (error! "sentinel mismatch")))
                    a))
                (if (not after)
@@ -906,7 +906,7 @@
                         (error! "Client is too far behind; reconnect"))
                       (define len
                         (if (= rev cur-rev)
-                            (string-length (unbox (hash-ref owner "text")))
+                            (op-len (unbox (hash-ref owner "text")))
                             (hash-ref (hash-ref (unbox (hash-ref owner "history")) (+ rev 1)) "length")))
                       (define op0 (hash-ref msg "operation"))
                       (op-validate! op0 len)
@@ -924,7 +924,7 @@
                       (set-box! (hash-ref owner "revision") nrev)
                       (set-box! (hash-ref owner "history")
                                 (hash-insert (unbox (hash-ref owner "history")) nrev
-                                             (hash "operation" rebased "length" (string-length prev-text))))
+                                             (hash "operation" rebased "length" (op-len prev-text))))
                       (set-box! (hash-ref owner "history_bytes") (+ (unbox (hash-ref owner "history_bytes")) (op-size rebased)))
                       (let tloop ()
                         (when (or (> (- nrev (unbox (hash-ref owner "history_floor"))) 1024)
