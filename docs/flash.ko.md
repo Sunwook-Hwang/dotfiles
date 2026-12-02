@@ -486,7 +486,6 @@ Neovim 내부 레지스터를 사용합니다. 다른 앱에서 복사한 내용
 - 플러그인·LSP·포매터 자동 다운로드 및 업데이트
 - `todo-comments.nvim` 방식의 TODO/FIXME 강조
 - 테마 플러그인의 설정 API와 동적 연동 (네이티브 색상 스냅샷은 포함)
-- Neovide 전용 글꼴·확대/축소 설정
 - Debug Adapter Protocol(DAP)
 - Treesitter parser 자동 설치
 

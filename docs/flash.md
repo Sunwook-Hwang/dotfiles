@@ -508,7 +508,6 @@ running search, Git, and ctags jobs plus scheduled refreshes.
 - Automatic plugin, LSP, or formatter download and updates
 - `todo-comments.nvim`-style TODO/FIXME highlighting
 - Theme-plugin setup APIs and dynamic plugin integrations (native color snapshots are bundled)
-- Neovide-specific font and zoom controls
 - Debug Adapter Protocol (DAP)
 - Automatic Treesitter parser installation
 
