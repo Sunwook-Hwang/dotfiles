@@ -33,6 +33,7 @@
 (define *config* (box (hash "discovery" #t "max_peers" 8 "keymaps" #f)))
 (define *server* (box #f))
 (define *client* (box #f))
+(define *join-hint* (box #f))
 (define *group* (nvim_create_augroup "peerpad-transport" (hash "clear" #t)))
 (define *limit* (* 1024 1024))
 (define *cursor-ns* (nvim_create_namespace "peerpad-cursors"))
@@ -111,11 +112,21 @@
       (close-handle! socket)
       (when disconnected (disconnected reason))))
 
+  ;; The timer runs in libuv, but the connection's own steps run on the editor loop. When that loop
+  ;; was blocked (a hit-enter prompt, a long command), the steps could not run, so the deadline
+  ;; starts over instead of failing a connection that never got the chance.
   (define (deadline! ms reason)
     (settle!)
     (define t (uv-new-timer))
     (set-box! timer-box t)
-    (uv-timer-start t ms 0 (lambda () (schedule (lambda () (stop! reason))))))
+    (uv-timer-start t ms 0
+                    (lambda ()
+                      (define fired (uv-now))
+                      (schedule (lambda ()
+                                  (when (equal? (unbox timer-box) t)
+                                    (if (> (- (uv-now) fired) 250)
+                                        (deadline! ms reason)
+                                        (stop! reason))))))))
 
   (define (send! msg)
     (unless (unbox closed-box)
@@ -970,12 +981,10 @@
     (error! (list-ref publication 1)))
   (define connect-host (cond [(equal? address "0.0.0.0") "127.0.0.1"] [(equal? address "::") "::1"] [else address]))
   (connect! (list connect-host) bound-port (hash-ref owner "token") owner)
-  (pp-notify
-    (string-append "Port " (number->string bound-port)
-                   (if (unbox (hash-ref owner "sidecar"))
-                       ". Others opening this file are offered to join. Manual: "
-                       ". Manual: ")
-                   ":PeerpadJoin <host> " (number->string bound-port) " " (hash-ref owner "token"))))
+  ;; Kept to one short line: a longer notice raises a hit-enter prompt at the start of sharing.
+  (set-box! *join-hint*
+            (string-append ":PeerpadJoin <host> " (number->string bound-port) " " (hash-ref owner "token")))
+  (pp-notify (string-append "Sharing on port " (number->string bound-port) "; :PeerpadStatus shows the join command")))
 
 (define (peerpad-core-discover buf ask?)
   (unless (and ask? (or (not (= (nvim_get_current_buf) buf)) (not (peerpad-is-editor? 0))))
@@ -1050,6 +1059,8 @@
 
 (define (peerpad-core-status (_args '()))
   (define session (unbox *client*))
+  (when (and (unbox *server*) (unbox *join-hint*))
+    (pp-notify (string-append "Join: " (unbox *join-hint*))))
   (if (not session)
       (pp-notify (if (unbox *server*) "Server running; local client disconnected" "Not sharing"))
       (let* ([header (string-append (if (unbox *server*) "Owner" "Guest")

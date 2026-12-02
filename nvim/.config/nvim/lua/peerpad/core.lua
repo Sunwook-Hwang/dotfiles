@@ -5,6 +5,7 @@ local op = require("peerpad.operation")
 local policy = require("peerpad.buffer")
 local M = {}
 local server, client
+local join_hint
 local group = vim.api.nvim_create_augroup("peerpad-transport", { clear = true })
 local limit = 1024 * 1024
 local cursor_ns = vim.api.nvim_create_namespace("peerpad-cursors")
@@ -45,16 +46,26 @@ local function channel(socket, receive, disconnected)
 		end
 	end
 	-- One-shot limit for connecting/authenticating; cleared once the handshake completes.
+	-- The timer runs in libuv, but the connection's own steps run on the editor loop. When that
+	-- loop was blocked (a hit-enter prompt, a long command), the steps could not run, so the
+	-- deadline starts over instead of failing a connection that never got the chance.
 	function connection:deadline(ms, reason)
 		self:settle()
-		self.timer = vim.uv.new_timer()
-		self.timer:start(
-			ms,
-			0,
-			vim.schedule_wrap(function()
-				self:stop(reason)
+		local timer = vim.uv.new_timer()
+		self.timer = timer
+		timer:start(ms, 0, function()
+			local fired = vim.uv.now()
+			vim.schedule(function()
+				if self.timer ~= timer then
+					return
+				end
+				if vim.uv.now() - fired > 250 then
+					self:deadline(ms, reason)
+				else
+					self:stop(reason)
+				end
 			end)
-		)
+		end)
 	end
 	function connection:settle()
 		close(self.timer)
@@ -1016,15 +1027,9 @@ function M.start(args)
 		owner.token,
 		owner
 	)
-	notify(
-		"Port "
-			.. owner.port
-			.. (owner.sidecar and ". Others opening this file are offered to join. Manual: " or ". Manual: ")
-			.. ":PeerpadJoin <host> "
-			.. owner.port
-			.. " "
-			.. owner.token
-	)
+	-- Kept to one short line: a longer notice raises a hit-enter prompt at the start of sharing.
+	join_hint = ":PeerpadJoin <host> " .. owner.port .. " " .. owner.token
+	notify("Sharing on port " .. owner.port .. "; :PeerpadStatus shows the join command")
 end
 
 -- Join the session advertised beside a source file. `ask` prompts first.
@@ -1123,6 +1128,9 @@ function M.stop()
 end
 
 function M.status()
+	if server and join_hint then
+		notify("Join: " .. join_hint)
+	end
 	if not client then
 		notify(server and "Server running; local client disconnected" or "Not sharing")
 		return
