@@ -19,6 +19,7 @@ after a herdr-core restart.
 Plugins are not synced: each side keeps its own. The app side is read and written
 through herdr-core's "herdr-app" document, so this works with the app closed.
 """
+import fcntl
 import json
 import os
 import shutil
@@ -34,6 +35,8 @@ HC = f"{HOME}/.local/bin/hc"
 HERDR = shutil.which("herdr", path=f"{os.environ.get('PATH', '')}:{HOME}/.local/bin:/opt/homebrew/bin") or "herdr"  # absolute: `hc run` and ssh get no such PATH
 STATE_DIR = f"{HOME}/.local/state/herdr-sync"
 PIDFILE = f"{STATE_DIR}/watch.pid"
+LOCKFILE = f"{STATE_DIR}/watch.lock"
+LOCK_ENV = "HERDR_SYNC_LOCK_FD"  # the held lock's fd, across the watch's self-restart
 MAPFILE = f"{STATE_DIR}/map.json"
 MACHINES = f"{STATE_DIR}/machines.json"  # ssh targets whose hc machine follows the TUI's
 MACHINES_S = 10  # how often to compare the TUI's machines with herdr-core's
@@ -231,6 +234,10 @@ def pane_command():
     term = info["terminal_id"]
     target = os.environ.get(ATTACH_ENV)
     if target:
+        holder = ((run(HC, "get", target) or {}).get("labels") or {}).get("tui.term")
+        if holder and holder != term and any(p["terminal_id"] == holder for p in (herdr("pane", "list") or {}).get("panes", [])):
+            herdr("pane", "close", pane)  # another pane already shows this terminal
+            sys.exit(1)
         if run(HC, "label", target, f"tui.term={term}") is None:
             sys.exit(1)
         print(target)
@@ -677,15 +684,24 @@ class Watch:
         self.reported[pane] = now
 
 
+def watch_lock():
+    """Hold STATE_DIR/watch.lock for this watch's life, so two watches started at once (two
+    shells' start_watch in the same second) can't both run. The fd stays open across the
+    self-restart's execv and is handed on in LOCK_ENV, so the lock is never let go."""
+    fd = os.environ.pop(LOCK_ENV, None)
+    if fd is not None:
+        return int(fd)
+    fd = os.open(LOCKFILE, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("herdr-sync watch is already running")
+    return fd
+
+
 def watch():
     os.makedirs(STATE_DIR, exist_ok=True)
-    try:
-        pid = int(open(PIDFILE).read())
-        if pid != os.getpid():  # our own pid: this watch restarted itself with new code
-            os.kill(pid, 0)
-            sys.exit("herdr-sync watch is already running")
-    except (OSError, ValueError):
-        pass
+    lock = watch_lock()
     open(PIDFILE, "w").write(str(os.getpid()))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     me = os.path.realpath(__file__)
@@ -708,6 +724,8 @@ def watch():
                 except (OSError, SyntaxError, ValueError):
                     continue
                 print("herdr-sync: restarting with the new code", file=sys.stderr, flush=True)
+                os.set_inheritable(lock, True)
+                os.environ[LOCK_ENV] = str(lock)
                 os.execv(sys.executable, [sys.executable, me, "watch"])
     finally:
         if open(PIDFILE).read() == str(os.getpid()):
