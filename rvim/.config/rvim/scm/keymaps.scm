@@ -310,7 +310,7 @@
               (define joined (string-join out "\n"))
               (if (> (string-length joined) 100000)
                   (notify "OSC52 yank skipped: selection exceeds 100 KB" (log-level 'warn))
-                  (osc52-copy "+" out)))))))
+                  ((osc52-copy "+") out)))))))
 
 ;; Shared map helper
 (state-set! 'map map-key)
