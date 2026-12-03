@@ -43,10 +43,16 @@
 (require "syntax")
 (require "breadcrumbs")
 
-;; The rest (defer.scm) loads once, after the first screen draws. A Vimscript timer callback, not a
-;; Steel one: only a :source issued outside Steel callbacks loads the modules from the module cache.
+;; The rest (defer.scm) loads once, after the first screen draws. An rvim with `source-deferred!`
+;; loads it one module per main-loop slice, compiling on a worker, so keys are served in between.
+;; An older rvim (v0.3.5) lacks it: looked up at run time, as naming it would not compile there.
+;; Then a Vimscript timer callback, not a Steel one, sources it: only a :source issued outside
+;; Steel callbacks loads the modules from the module cache.
 (require-builtin rvim/api)
-(nvim_create_autocmd
-  "VimEnter"
-  (hash "once" #t
-        "command" "call timer_start(0, {-> execute('source ' .. fnameescape(stdpath('config') .. '/defer.scm'))})"))
+(define source-deferred (with-handler (lambda (_e) #f) (eval 'source-deferred!)))
+(if source-deferred
+    (source-deferred (string-append (nvim_call_function "stdpath" (list "config")) "/defer.scm"))
+    (nvim_create_autocmd
+      "VimEnter"
+      (hash "once" #t
+            "command" "call timer_start(0, {-> execute('source ' .. fnameescape(stdpath('config') .. '/defer.scm'))})")))
