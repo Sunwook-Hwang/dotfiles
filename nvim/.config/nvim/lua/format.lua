@@ -84,6 +84,7 @@ vim.api.nvim_create_autocmd("User", {
 	pattern = "NopackRefresh",
 	callback = invalidate_format_status,
 })
+local path_seen, path_relative
 function _G.NopackFormatStatus()
 	if not shared.language_status_visible then
 		return ""
@@ -93,14 +94,20 @@ function _G.NopackFormatStatus()
 	if not policy.is_source(buf) then
 		return ""
 	end
-	if not vim.bo[buf].modifiable or not policy.allows(buf) then
+	local bo = vim.bo[buf]
+	if not bo.modifiable or not policy.allows(buf) then
 		return "[FORMAT X]"
 	end
-	local key = { vim.bo[buf].filetype, vim.env.PATH or "", vim.fn.getcwd(win) }
+	local filetype, path = bo.filetype, vim.env.PATH or ""
+	if path ~= path_seen then
+		-- exepath() depends on the cwd only through relative PATH entries.
+		path_seen, path_relative = path, (":" .. path .. ":"):find(":[^/]") ~= nil
+	end
+	local cwd = path_relative and vim.fn.getcwd(win) or ""
 	local cached = format_status_cache[buf]
-	if not cached or not vim.deep_equal(cached.key, key) then
-		local candidate = shared.resolve_candidate(formatters[vim.bo[buf].filetype] or {})
-		cached = { key = key, formatter = candidate and candidate[1] }
+	if not cached or cached.filetype ~= filetype or cached.path ~= path or cached.cwd ~= cwd then
+		local candidate = shared.resolve_candidate(formatters[filetype] or {})
+		cached = { filetype = filetype, path = path, cwd = cwd, formatter = candidate and candidate[1] }
 		format_status_cache[buf] = cached
 	end
 	if cached.formatter then
