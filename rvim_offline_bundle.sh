@@ -2,8 +2,8 @@
 # Build rvim-offline-linux-x86_64.sh: one file for a machine without internet access that unpacks
 # rvi (rust-neovim-linux-x86_64.tar.gz from a release of this repository) and Steel's `steel` and
 # `steel-language-server`, built in AlmaLinux 8 for glibc 2.28, and links all three into
-# ~/.local/bin, plus this repository's FLASH config for rvi (rvim/.config/rvim, as committed) for
-# ~/.config/rvim. Needs Docker. Run it again after each new rvi upload, with --upload to replace the
+# ~/.local/bin, plus this repository's Lua FLASH config (nvim/.config/nvim, as committed): rvim reads
+# the same Lua config as nvim through ~/.config/rvim. The Steel config (rvim/.config/rvim) is parked. Needs Docker. Run it again after each new rvi upload, with --upload to replace the
 # installer in that release.
 set -euo pipefail
 
@@ -60,8 +60,8 @@ for bin in steel steel-language-server; do
     { echo "$bin needs newer glibc than 2.28" >&2; exit 1; }
 done
 mkdir -p "$root/config"
-git -C "$CURDIR" archive HEAD rvim/.config/rvim | tar -x -C "$work"
-mv "$work/rvim/.config/rvim" "$root/config/rvim"
+git -C "$CURDIR" archive HEAD nvim/.config/nvim | tar -x -C "$work"
+mv "$work/nvim/.config/nvim" "$root/config/nvim"
 printf 'rvi %s\nsteel %s\nconfig %s\n' "$rvi_version" "$STEEL_REF" "$(git -C "$CURDIR" rev-parse --short HEAD)" >"$root/VERSION"
 
 installer="$CURDIR/rvim-offline-linux-x86_64.sh"
@@ -70,8 +70,10 @@ installer="$CURDIR/rvim-offline-linux-x86_64.sh"
 #!/bin/sh
 # rvi (rust-neovim) with Steel's steel and steel-language-server, Linux x86_64, glibc 2.28 or
 # newer. Unpacks into rvim-linux-x86_64/ beside this file and links rvim, steel and
-# steel-language-server in ~/.local/bin to it, and ~/.config/rvim to its FLASH config (an existing
-# ~/.config/rvim folder is kept as rvim.bak-<time>). No network use. Run: sh rvim-offline-linux-x86_64.sh
+# steel-language-server in ~/.local/bin to it. rvim uses the Lua FLASH config, the same one as nvim:
+# ~/.config/rvim links to ~/.config/nvim when that exists, else to the Lua FLASH config bundled here
+# (~/.config/nvim itself is never changed). An existing ~/.config/rvim folder is kept as
+# rvim.bak-<time>; a link is only re-pointed. No network use. Run: sh rvim-offline-linux-x86_64.sh
 set -eu
 data=$(cd "$(dirname "$0")" && pwd)/rvim-linux-x86_64
 bindir=${RVI_INSTALL_DIR:-$HOME/.local/bin}
@@ -94,15 +96,17 @@ ln -sf "$data/rust-neovim-linux-x86_64/rvi" "$bindir/rvim"
 ln -sf "$data/bin/steel" "$bindir/steel"
 ln -sf "$data/bin/steel-language-server" "$bindir/steel-language-server"
 echo "Linked $bindir/rvim, steel and steel-language-server -> $data"
-config=${XDG_CONFIG_HOME:-$HOME/.config}/rvim
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+config=$config_home/rvim
+if [ -d "$config_home/nvim" ]; then lua_config=$config_home/nvim; else lua_config=$data/config/nvim; fi
 if [ -e "$config" ] && [ ! -L "$config" ]; then
   mv "$config" "$config.bak-$(date +%Y%m%d%H%M%S)"
   echo "Moved the earlier $config to $config.bak-*"
 fi
 mkdir -p "$(dirname "$config")"
 rm -f "$config"
-ln -s "$data/config/rvim" "$config"
-echo "Linked $config -> $data/config/rvim (FLASH config; edits there are replaced on the next install)"
+ln -s "$lua_config" "$config"
+echo "Linked $config -> $lua_config (the Lua config, shared with nvim)"
 # Without a cache the first start compiles the whole Steel config. Build the cache now, so the
 # first real start is as fast as later ones. A release without --build-cache rejects the flag
 # at once; then two headless starts build it instead: one quits before the work VimEnter
