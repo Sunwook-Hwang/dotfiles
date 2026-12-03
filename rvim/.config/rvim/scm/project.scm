@@ -38,8 +38,11 @@
              (git-root #f)
              (lib-root (and packages
                             (vector-ref (string/gsub (string-append packages (or (string/match relative "^[^/]+") "")) "/+$" "") 0))))
+        ;; The first package directory is a browsing boundary, not evidence of Git ownership:
+        ;; the search stops at its parent (site-/dist-packages), so an outer .git can't claim it.
+        (define stop (and lib-root (fs-dirname lib-root)))
         (define (walk current)
-          (when (and current (not (equal? current "")))
+          (when (and current (not (equal? current "")) (not (equal? current stop)))
             (cond
               ((hash? (uv-fs-stat (string-append current "/.git")))
                (set! git-root current))
