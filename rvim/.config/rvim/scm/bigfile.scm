@@ -80,27 +80,38 @@
 
 (define (queue-large-file-check! buf first last added)
   (define st-box (hash-try-get (unbox *watched-buffers*) buf))
-  (when (and st-box (not (b-get buf "nopack_large_file")))
+  (when st-box
     (define st (unbox st-box))
     (define prev-first (hash-try-get st "first"))
     (define prev-last (hash-try-get st "last"))
     (define next-first (if prev-first (min prev-first first) first))
     (define shifted (if prev-last (+ prev-last (max 0 (or added 0))) last))
     (define next-last (max shifted last))
-    (define was-pending (hash-ref st "pending"))
     (define generation (hash-ref st "generation"))
-    (set-box! st-box (hash "first" next-first "last" next-last "pending" #t "generation" generation))
-    (unless was-pending
-      (schedule
-        (lambda ()
-          (define current (hash-try-get (unbox *watched-buffers*) buf))
-          (when (and current (equal? (hash-ref (unbox current) "generation") generation))
-            (define cur (unbox current))
-            (define start (hash-ref cur "first"))
-            (define finish (hash-ref cur "last"))
-            (set-box! current (hash "first" #f "last" #f "pending" #f "generation" generation))
-            (when (nvim_buf_is_loaded buf)
-              (check-large-file! buf start finish))))))))
+    ;; A check already pending only widens its range: a paste or a flood of output can send
+    ;; thousands of line events per tick, and the scheduled check reads the buffer once.
+    (if (hash-ref st "pending")
+        (set-box! st-box (hash "first" next-first "last" next-last "pending" #t "generation" generation))
+        (unless (b-get buf "nopack_large_file")
+          (set-box! st-box (hash "first" next-first "last" next-last "pending" #t "generation" generation))
+          (schedule
+            (lambda ()
+              (define current (hash-try-get (unbox *watched-buffers*) buf))
+              (when (and current (equal? (hash-ref (unbox current) "generation") generation))
+                (define cur (unbox current))
+                (define start (hash-ref cur "first"))
+                (define finish (hash-ref cur "last"))
+                (set-box! current (hash "first" #f "last" #f "pending" #f "generation" generation))
+                (when (nvim_buf_is_loaded buf)
+                  (check-large-file! buf start finish)))))))))
+
+;; A terminal buffer may be watched from before its buftype was set: stop watching it, so its
+;; output does not run on_lines per line. on_lines then detaches on its next event.
+(nvim_create_autocmd
+  "TermOpen"
+  (hash "callback"
+        (lambda (args)
+          (set-box! *watched-buffers* (hash-remove (unbox *watched-buffers*) (hash-ref args "buf"))))))
 
 (nvim_create_autocmd
   "BufReadPre"
@@ -143,7 +154,10 @@
                       (hash
                         "on_lines"
                         (lambda (_ev changed-buf _tick first old-last new-last _old-bytes)
-                          (queue-large-file-check! changed-buf first new-last (- new-last old-last)))
+                          ;; true detaches: the buffer is no longer watched (a terminal)
+                          (if (hash-try-get (unbox *watched-buffers*) changed-buf)
+                              (begin (queue-large-file-check! changed-buf first new-last (- new-last old-last)) #f)
+                              #t))
                         "on_reload"
                         (lambda (_ev reloaded-buf)
                           (queue-large-file-check! reloaded-buf 0 1000000000 0))

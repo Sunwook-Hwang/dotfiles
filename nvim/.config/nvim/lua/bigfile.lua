@@ -77,14 +77,16 @@ local function check_large_file(buf, first, last)
 end
 local function queue_large_file_check(buf, first, last, added)
 	local state = watched_buffers[buf]
-	if not state or vim.b[buf].nopack_large_file then
+	if not state then
 		return
 	end
 	state.first = math.min(state.first or first, first)
 	-- Positive shifts conservatively extend the pending range; deletions are
 	-- clamped at execution time. No changed line is lost during a paste burst.
 	state.last = math.max(state.last and (state.last + math.max(0, added or 0)) or last, last)
-	if state.pending then
+	-- A check already pending only widens its range: a paste or a flood of output can send
+	-- thousands of line events per tick, and the scheduled check reads the buffer once.
+	if state.pending or vim.b[buf].nopack_large_file then
 		return
 	end
 	state.pending = true
@@ -100,6 +102,13 @@ local function queue_large_file_check(buf, first, last, added)
 		end
 	end)
 end
+-- A terminal buffer may be watched from before its buftype was set: stop watching it, so its
+-- output does not run on_lines per line. on_lines then detaches on its next event.
+vim.api.nvim_create_autocmd("TermOpen", {
+	callback = function(args)
+		watched_buffers[args.buf] = nil
+	end,
+})
 vim.api.nvim_create_autocmd("BufReadPre", {
 	callback = function(args)
 		-- A fresh read starts a new protection decision for this buffer.
@@ -138,6 +147,9 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile", "FileType", "BufWinEn
 			watched_buffers[buf] = {}
 			local attached = vim.api.nvim_buf_attach(buf, false, {
 				on_lines = function(_, changed_buf, _, first, old_last, new_last)
+					if not watched_buffers[changed_buf] then
+						return true -- no longer watched (a terminal): detach
+					end
 					queue_large_file_check(changed_buf, first, new_last, new_last - old_last)
 				end,
 				on_reload = function(_, reloaded_buf)
