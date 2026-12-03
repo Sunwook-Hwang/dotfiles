@@ -109,14 +109,14 @@ function refuse_linked_dirs {
   done < <(git ls-files --cached --others --exclude-standard "$folder" | sed -n "s|^$folder/\(.*\)/[^/]*$|\1|p" | sort -u)
 }
 
-# rvim runs the Lua config: ~/.config/rvim links to ~/.config/nvim (the rvim
-# package with the Steel config is no longer stowed). An older stowed folder is
-# unstowed and anything left in it is backed up; a link is re-pointed.
+# rvim runs the Lua config: ~/.config/rvim links to ~/.config/nvim. An older
+# install stowed the Steel config there (now on the steel-archive branch): its
+# links are removed and anything left is backed up; a link is re-pointed.
 function link_rvim_config {
   local config="$TARGET/.config/rvim"
   [[ -L "$config" && "$config" -ef "$TARGET/.config/nvim" ]] && return 0
   if [[ -d "$config" && ! -L "$config" ]]; then
-    [[ -d rvim ]] && stow "${STOW_ARGS[@]}" -D -t "$TARGET" rvim
+    find "$config" -type l -lname '*rvim/.config/rvim/*' -delete
     find "$config" -depth -type d -empty -delete
   fi
   if [[ -e "$config" && ! -L "$config" ]]; then
@@ -163,7 +163,7 @@ function warm_rvim {
     [[ -x "$c" ]] && rvim_bin=$c
   done
   [[ -n "$rvim_bin" && -x "$rvim_bin" ]] || return 0
-  # rvim prefers init.lua over init.scm; then there is no Steel image to warm.
+  # With the Lua config there is no Steel image to warm.
   [[ ! -e "${XDG_CONFIG_HOME:-$TARGET/.config}/rvim/init.lua" ]] || return 0
   # rvim --build-cache (rust-neovim #1220) compiles the config into the cache and exits.
   if "$rvim_bin" --help 2>/dev/null | grep -q -- --build-cache; then

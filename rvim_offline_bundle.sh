@@ -3,7 +3,7 @@
 # rvi (rust-neovim-linux-x86_64.tar.gz from a release of this repository) and Steel's `steel` and
 # `steel-language-server`, built in AlmaLinux 8 for glibc 2.28, and links all three into
 # ~/.local/bin, plus this repository's Lua FLASH config (nvim/.config/nvim, as committed): rvim reads
-# the same Lua config as nvim through ~/.config/rvim. The Steel config (rvim/.config/rvim) is parked. Needs Docker. Run it again after each new rvi upload, with --upload to replace the
+# the same Lua config as nvim through ~/.config/rvim. The Steel config is kept on the steel-archive branch. Needs Docker. Run it again after each new rvi upload, with --upload to replace the
 # installer in that release.
 set -euo pipefail
 
