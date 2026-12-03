@@ -108,7 +108,8 @@ vim.api.nvim_create_autocmd({ "DiagnosticChanged", "BufWipeout" }, {
 function shared.status_clients(buf)
 	local state = lsp_status_cache[buf]
 	if not state then
-		state = { clients = vim.lsp.get_clients({ bufnr = buf }) }
+		-- No client can exist before vim.lsp loads; LspAttach clears this entry.
+		state = { clients = package.loaded["vim.lsp"] and vim.lsp.get_clients({ bufnr = buf }) or {} }
 		lsp_status_cache[buf] = state
 	end
 	-- Keep stop detection immediate without scanning every workspace client.

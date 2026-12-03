@@ -57,6 +57,9 @@ vim.api.nvim_create_autocmd("LspNotify", {
 vim.api.nvim_create_autocmd("BufWinEnter", {
 	group = group,
 	callback = function(args)
+		if next(states) == nil then
+			return
+		end
 		for _, client in ipairs(vim.lsp.get_clients({ bufnr = args.buf, name = "ty" })) do
 			local state = states[client.id]
 			if state then

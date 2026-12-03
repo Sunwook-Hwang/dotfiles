@@ -5,7 +5,6 @@ local shared = require("state")
 local servers = require("lsp.servers")
 local python = require("lsp.python")
 local attach = require("lsp.keymaps")
-local diagnostic_handlers = require("lsp.diagnostics")
 local refresh = require("lsp.refresh")
 require("lsp.lifecycle")
 require("lsp.dependencies")
@@ -40,6 +39,10 @@ local function project_uses_server(server, dir)
 	end
 	return false
 end
+-- Resolve servers now (the analysis backend needs them), but load vim.lsp and enable the
+-- servers only when a buffer of one of their filetypes appears. A late vim.lsp.enable()
+-- re-runs FileType for open buffers, so attachment is unchanged.
+local enabled, filetypes = {}, {}
 for _, server in ipairs(servers) do
 	local spec, executable = shared.resolve_candidate(server.alternatives or { server.cmd })
 	if spec then
@@ -47,10 +50,19 @@ for _, server in ipairs(servers) do
 			local file = vim.api.nvim_buf_get_name(buf)
 			return not server.markers or (file ~= "" and project_uses_server(server, vim.fs.dirname(file)))
 		end)
+		enabled[#enabled + 1] = { server = server, spec = spec, executable = executable }
+		vim.list_extend(filetypes, server.ft)
+	end
+end
+local function enable_servers()
+	local diagnostic_handlers = require("lsp.diagnostics")
+	local names = {}
+	for _, entry in ipairs(enabled) do
+		local server, spec = entry.server, entry.spec
 		local name = spec[1]
 		local is_python = name == "ty" or name == "pyright-langserver"
 		local command = vim.deepcopy(spec)
-		command[1] = executable
+		command[1] = entry.executable
 		vim.lsp.config(name, {
 			cmd = command,
 			handlers = diagnostic_handlers,
@@ -84,6 +96,18 @@ for _, server in ipairs(servers) do
 				on_dir(root)
 			end,
 		})
-		vim.lsp.enable(name)
+		names[#names + 1] = name
 	end
+	vim.lsp.enable(names)
+end
+if #enabled > 0 then
+	local group = vim.api.nvim_create_augroup("nopack-lsp-enable", { clear = true })
+	vim.api.nvim_create_autocmd("FileType", {
+		group = group,
+		pattern = filetypes,
+		callback = function()
+			vim.api.nvim_del_augroup_by_id(group)
+			enable_servers()
+		end,
+	})
 end

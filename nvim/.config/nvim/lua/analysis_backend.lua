@@ -29,7 +29,8 @@ function M.get(buf)
 			break
 		end
 	end
-	if mode == "ctags" then
+	-- No client can exist before vim.lsp loads; do not load it here.
+	if mode == "ctags" and package.loaded["vim.lsp"] then
 		for _, client in ipairs(vim.lsp.get_clients({ bufnr = buf })) do
 			local filetypes = client.config and client.config.filetypes
 			if not filetypes or vim.list_contains(filetypes, ft) then
