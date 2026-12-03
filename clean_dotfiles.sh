@@ -17,10 +17,16 @@ cd "$CURDIR"
 
 echo "Unlinking dotfiles from $TARGET"
 
-for folder in antigravity claude codex ghostty git herdr nvim rvim zsh tools; do
+for folder in antigravity claude codex ghostty git herdr rvim zsh tools; do
   [[ -d "$folder" ]] || continue
   echo "Unlinking $folder"
   stow "${STOW_ARGS[@]}" -D -t "$TARGET" "$folder"
+done
+# install_dotfiles.sh links both editors' config folders to nvim/.config/nvim.
+for name in nvim rvim; do
+  if [[ -L "$TARGET/.config/$name" && "$(readlink "$TARGET/.config/$name")" == "$CURDIR/nvim/.config/nvim" ]]; then
+    rm "$TARGET/.config/$name"
+  fi
 done
 
 echo "Done."

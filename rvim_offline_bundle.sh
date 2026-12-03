@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build rvim-offline-linux-x86_64.sh: one file for a machine without internet access that unpacks
 # rvi (rust-neovim-linux-x86_64.tar.gz from a release of this repository), links it into
-# ~/.local/bin as rvim, plus this repository's Lua FLASH config (nvim/.config/nvim, as committed): rvim
-# reads the same Lua config as nvim through ~/.config/rvim. Run it again after each new rvi upload,
+# ~/.local/bin as rvim, plus this repository's Lua FLASH config (nvim/.config/nvim, as committed):
+# ~/.config/nvim and ~/.config/rvim both link to that one bundled config. Run it again after each new rvi upload,
 # with --upload to replace the installer in that release.
 set -euo pipefail
 
@@ -39,10 +39,9 @@ installer="$CURDIR/rvim-offline-linux-x86_64.sh"
   cat <<'HEADER'
 #!/bin/sh
 # rvi (rust-neovim), Linux x86_64. Unpacks into rvim-linux-x86_64/ beside this file and links
-# rvim in ~/.local/bin to it. rvim uses the Lua FLASH config, the same one as nvim:
-# ~/.config/rvim links to ~/.config/nvim when that exists, else to the Lua FLASH config bundled here
-# (~/.config/nvim itself is never changed). An existing ~/.config/rvim folder is kept as
-# rvim.bak-<time>; a link is only re-pointed. No network use. Run: sh rvim-offline-linux-x86_64.sh
+# rvim in ~/.local/bin to it. ~/.config/nvim and ~/.config/rvim both link to the one Lua FLASH
+# config bundled here, so nvim and rvim read the same files. Whatever either path held before is
+# kept as <name>.bak-<time>; a link already pointing here is left alone. No network use. Run: sh rvim-offline-linux-x86_64.sh
 set -eu
 data=$(cd "$(dirname "$0")" && pwd)/rvim-linux-x86_64
 bindir=${RVI_INSTALL_DIR:-$HOME/.local/bin}
@@ -68,16 +67,19 @@ for b in steel steel-language-server; do
 done
 echo "Linked $bindir/rvim -> $data"
 config_home=${XDG_CONFIG_HOME:-$HOME/.config}
-config=$config_home/rvim
-if [ -d "$config_home/nvim" ]; then lua_config=$config_home/nvim; else lua_config=$data/config/nvim; fi
-if [ -e "$config" ] && [ ! -L "$config" ]; then
-  mv "$config" "$config.bak-$(date +%Y%m%d%H%M%S)"
-  echo "Moved the earlier $config to $config.bak-*"
-fi
-mkdir -p "$(dirname "$config")"
-rm -f "$config"
-ln -s "$lua_config" "$config"
-echo "Linked $config -> $lua_config (the Lua config, shared with nvim)"
+lua_config=$data/config/nvim
+stamp=$(date +%Y%m%d%H%M%S)
+mkdir -p "$config_home"
+for name in nvim rvim; do
+  config=$config_home/$name
+  if [ -L "$config" ] && [ "$(readlink "$config")" = "$lua_config" ]; then continue; fi
+  if [ -e "$config" ] || [ -L "$config" ]; then
+    mv "$config" "$config.bak-$stamp"
+    echo "Moved the earlier $config to $config.bak-$stamp"
+  fi
+  ln -s "$lua_config" "$config"
+  echo "Linked $config -> $lua_config"
+done
 # Without a cache the first start compiles the whole Steel config. Build the cache now, so the
 # first real start is as fast as later ones. A release without --build-cache rejects the flag
 # at once; then two headless starts build it instead: one quits before the work VimEnter

@@ -92,7 +92,7 @@ function move_untracked_out {
   done < <(git ls-files -z --others --directory "$folder")
 }
 
-# Stow must never write through a directory link, such as ~/.config/rvim -> nvim:
+# Stow must never write through a directory link, such as ~/.config/nvim:
 # the files would land in the linked directory instead.
 function refuse_linked_dirs {
   local folder="$1" dir prefix
@@ -109,27 +109,29 @@ function refuse_linked_dirs {
   done < <(git ls-files --cached --others --exclude-standard "$folder" | sed -n "s|^$folder/\(.*\)/[^/]*$|\1|p" | sort -u)
 }
 
-# rvim runs the Lua config: ~/.config/rvim links to ~/.config/nvim. An older
-# install stowed the Steel config there (now on the steel-archive branch): its
-# links are removed and anything left is backed up; a link is re-pointed.
-function link_rvim_config {
-  local config="$TARGET/.config/rvim"
-  [[ -L "$config" && "$config" -ef "$TARGET/.config/nvim" ]] && return 0
+# One Lua config, nvim/.config/nvim, read by both editors: ~/.config/nvim and ~/.config/rvim
+# are each a link straight to it. Earlier installs stowed it file by file into a ~/.config/nvim
+# folder and linked ~/.config/rvim to ~/.config/nvim (or stowed the old Steel config there,
+# now on the steel-archive branch). Links into this checkout are dropped; whatever else is
+# there is moved to the backup folder, so local-only files are kept.
+function link_lua_config {
+  local name="$1" config="$TARGET/.config/$1" source="$CURDIR/nvim/.config/nvim"
+  [[ -L "$config" && "$(readlink "$config")" == "$source" ]] && return 0
   if [[ -d "$config" && ! -L "$config" ]]; then
-    find "$config" -type l -lname '*rvim/.config/rvim/*' -delete
+    find "$config" -type l \( -lname '*nvim/.config/nvim/*' -o -lname '*rvim/.config/rvim/*' \) -delete
     find "$config" -depth -type d -empty -delete
   fi
-  if [[ -e "$config" && ! -L "$config" ]]; then
+  if [[ -e "$config" || -L "$config" ]]; then
     mkdir -p "$BACKUP_DIR/.config"
-    echo "Backing up existing $config -> $BACKUP_DIR/.config/rvim"
-    mv "$config" "$BACKUP_DIR/.config/rvim"
+    echo "Backing up existing $config -> $BACKUP_DIR/.config/$name"
+    mv "$config" "$BACKUP_DIR/.config/$name"
   fi
-  rm -f "$config"
-  ln -s nvim "$config"
-  echo "Linked $config -> nvim (the Lua config, shared with Neovim)"
+  mkdir -p "$TARGET/.config"
+  ln -s "$source" "$config"
+  echo "Linked $config -> $source"
 }
 
-for folder in antigravity claude codex ghostty git herdr nvim zsh tools; do
+for folder in antigravity claude codex ghostty git herdr zsh tools; do
   [[ -d "$folder" ]] || continue
   echo "Linking $folder"
   backup_conflicts "$folder"
@@ -139,7 +141,8 @@ for folder in antigravity claude codex ghostty git herdr nvim zsh tools; do
   refuse_linked_dirs "$folder"
   stow "${STOW_ARGS[@]}" -t "$TARGET" "$folder"
 done
-link_rvim_config
+link_lua_config nvim
+link_lua_config rvim
 
 codex_dir="$TARGET/.codex"
 if [[ "$TARGET" == "$HOME" ]]; then codex_dir="${CODEX_HOME:-$codex_dir}"; fi
@@ -147,8 +150,8 @@ if [[ -f "$codex_dir/config.local.toml" || -f "$codex_dir/.dotfiles-overlay.json
   python3 "$CURDIR/source/sync_codex_config.py" "$codex_dir"
 fi
 
-if [[ ! "$TARGET/.config/nvim/init.lua" -ef "$CURDIR/nvim/.config/nvim/init.lua" ]]; then
-  echo "Neovim configuration was not linked correctly: $TARGET/.config/nvim/init.lua" >&2
+if [[ ! "$TARGET/.config/nvim/init.lua" -ef "$CURDIR/nvim/.config/nvim/init.lua" || ! "$TARGET/.config/rvim/init.lua" -ef "$CURDIR/nvim/.config/nvim/init.lua" ]]; then
+  echo "The Lua config was not linked correctly: $TARGET/.config/nvim and $TARGET/.config/rvim" >&2
   exit 1
 fi
 
