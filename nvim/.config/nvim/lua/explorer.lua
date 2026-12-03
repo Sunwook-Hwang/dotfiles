@@ -31,6 +31,7 @@ local group = vim.api.nvim_create_augroup("flash-directory", { clear = true })
 local saving, locks
 local tree_ns = vim.api.nvim_create_namespace("flash-directory-tree")
 local row_ns = vim.api.nvim_create_namespace("flash-directory-rows")
+local native_scan = vim.rvim and vim.rvim.explorer and vim.rvim.explorer.scan_dir
 local function close_help(buf)
 	local state = states[buf]
 	local help = state and state.help
@@ -367,6 +368,12 @@ local function render(buf)
 	local tick = vim.api.nvim_buf_get_changedtick(buf)
 	local function visit(directory, depth, git_paths)
 		local listing = state.children[directory]
+		-- rvim lists natively (same entries and order); an empty result may be an error the Lua path reports.
+		if not listing and native_scan then
+			listing = native_scan(directory, { hidden = state.hidden, sort = state.sort, reverse = state.reverse })
+			listing = #listing > 0 and listing or nil
+			state.children[directory] = listing
+		end
 		if not listing then
 			listing = {}
 			local scan = checked(vim.uv.fs_scandir(directory))
