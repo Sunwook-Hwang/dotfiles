@@ -249,10 +249,16 @@ local function refresh_git_status(buf, force)
 			return
 		end
 		local branch, oid, xy
-		for record in output:gmatch("[^%z]+") do
-			branch = record:match("^# branch.head (.+)$") or branch
-			oid = record:match("^# branch.oid (.+)$") or oid
-			xy = record:match("^[12u] (%S+) ") or (record:sub(1, 2) == "? " and "??") or xy
+		local fast = vim.rvim and vim.rvim.git and vim.rvim.git.parse_status
+		if fast then
+			local status = fast(output)
+			branch, oid, xy = status.branch, status.oid, status.xy
+		else
+			for record in output:gmatch("[^%z]+") do
+				branch = record:match("^# branch.head (.+)$") or branch
+				oid = record:match("^# branch.oid (.+)$") or oid
+				xy = record:match("^[12u] (%S+) ") or (record:sub(1, 2) == "? " and "??") or xy
+			end
 		end
 		if branch == "(detached)" then
 			branch = "HEAD@" .. (oid or ""):sub(1, 7)
@@ -489,6 +495,10 @@ local git_base_cache = {}
 -- Git atomically replaces the index. Include inode and nanosecond timestamps so
 -- same-size updates invalidate cached blobs, including in worktrees/submodules.
 local function git_index_stamp(root)
+	local fast = vim.rvim and vim.rvim.git and vim.rvim.git.index_stamp
+	if fast then
+		return fast(root, vim.env.GIT_INDEX_FILE)
+	end
 	local function absolute(path)
 		return (path:match("^[/\\]") or path:match("^%a:[/\\]")) and path or (root .. "/" .. path)
 	end
@@ -622,11 +632,18 @@ local function refresh_inline_blame()
 		then
 			return
 		end
-		local hash = output:match("^(%x+)") or ""
-		local author = output:match("\nauthor ([^\n]+)") or "Unknown"
-		local timestamp = tonumber(output:match("\nauthor%-time (%d+)"))
+		local hash, author, timestamp, summary
+		local fast = vim.rvim and vim.rvim.git and vim.rvim.git.parse_blame
+		if fast then
+			local blame = fast(output)
+			hash, author, timestamp, summary = blame.hash, blame.author or "Unknown", blame.timestamp, blame.summary or ""
+		else
+			hash = output:match("^(%x+)") or ""
+			author = output:match("\nauthor ([^\n]+)") or "Unknown"
+			timestamp = tonumber(output:match("\nauthor%-time (%d+)"))
+			summary = output:match("\nsummary ([^\n]+)") or ""
+		end
 		local date = timestamp and os.date("%Y-%m-%d", timestamp) or ""
-		local summary = output:match("\nsummary ([^\n]+)") or ""
 		if hash:match("^0+$") then
 			author, date, summary = "Not committed", "", ""
 		end
@@ -726,10 +743,9 @@ end
 -- No editor API or main-thread upvalues in this function: luv serializes it.
 local function compute_git_marks(base, current, count, dos, bom)
 	local ok, result = pcall(function()
-		-- rvim's native diff when present (same marks); nvim has no such module and runs the Lua below.
-		local has_native, native = pcall(require, "vim.rvim.git")
-		if has_native then
-			return assert(native.marks(base, current, count, dos, bom), "Git diff failed")
+		local fast = vim.rvim and vim.rvim.git and vim.rvim.git.marks
+		if fast then
+			return assert(fast(base, current, count, dos, bom), "Git diff failed")
 		end
 		-- Decode index text like the buffer; Unix buffers can contain literal CRs.
 		if dos then
