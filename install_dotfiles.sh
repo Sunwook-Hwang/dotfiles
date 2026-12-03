@@ -92,15 +92,54 @@ function move_untracked_out {
   done < <(git ls-files -z --others --directory "$folder")
 }
 
-for folder in antigravity claude codex ghostty git herdr nvim rvim zsh tools; do
+# Stow must never write through a directory link, such as ~/.config/rvim -> nvim:
+# the files would land in the linked directory instead.
+function refuse_linked_dirs {
+  local folder="$1" dir prefix
+  while IFS= read -r dir; do
+    prefix=""
+    while [[ -n "$dir" ]]; do
+      prefix="${prefix:+$prefix/}${dir%%/*}"
+      [[ "$dir" == */* ]] && dir="${dir#*/}" || dir=""
+      if [[ -L "$TARGET/$prefix" ]]; then
+        echo "Refusing to stow $folder: $TARGET/$prefix is a link, so files would go through it." >&2
+        exit 1
+      fi
+    done
+  done < <(git ls-files --cached --others --exclude-standard "$folder" | sed -n "s|^$folder/\(.*\)/[^/]*$|\1|p" | sort -u)
+}
+
+# rvim runs the Lua config: ~/.config/rvim links to ~/.config/nvim (the rvim
+# package with the Steel config is no longer stowed). An older stowed folder is
+# unstowed and anything left in it is backed up; a link is re-pointed.
+function link_rvim_config {
+  local config="$TARGET/.config/rvim"
+  [[ -L "$config" && "$config" -ef "$TARGET/.config/nvim" ]] && return 0
+  if [[ -d "$config" && ! -L "$config" ]]; then
+    [[ -d rvim ]] && stow "${STOW_ARGS[@]}" -D -t "$TARGET" rvim
+    find "$config" -depth -type d -empty -delete
+  fi
+  if [[ -e "$config" && ! -L "$config" ]]; then
+    mkdir -p "$BACKUP_DIR/.config"
+    echo "Backing up existing $config -> $BACKUP_DIR/.config/rvim"
+    mv "$config" "$BACKUP_DIR/.config/rvim"
+  fi
+  rm -f "$config"
+  ln -s nvim "$config"
+  echo "Linked $config -> nvim (the Lua config, shared with Neovim)"
+}
+
+for folder in antigravity claude codex ghostty git herdr nvim zsh tools; do
   [[ -d "$folder" ]] || continue
   echo "Linking $folder"
   backup_conflicts "$folder"
   stow "${STOW_ARGS[@]}" -D -t "$TARGET" "$folder"
   move_untracked_out "$folder"
   backup_stow_conflicts "$folder"
+  refuse_linked_dirs "$folder"
   stow "${STOW_ARGS[@]}" -t "$TARGET" "$folder"
 done
+link_rvim_config
 
 codex_dir="$TARGET/.codex"
 if [[ "$TARGET" == "$HOME" ]]; then codex_dir="${CODEX_HOME:-$codex_dir}"; fi
