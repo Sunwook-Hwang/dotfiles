@@ -1,19 +1,19 @@
 local policy = require("buffer_policy")
 local shared = require("state")
 
-local git_mode_group
-local function set_git_mode_highlight()
-	local mode = vim.fn.mode():sub(1, 1)
-	local group = "Identifier"
+-- One highlight per mode accent, defined per colorscheme; a mode change only renames the group.
+local git_mode_groups = { Identifier = "NopackGitBranch", String = "NopackGitBranchInsert", Constant = "NopackGitBranchVisual" }
+local git_mode_highlight = "NopackGitBranch"
+local function git_mode_highlight_for(mode)
+	mode = mode:sub(1, 1)
 	if mode == "i" then
-		group = "String"
+		return git_mode_groups.String
 	elseif mode == "v" or mode == "V" or mode == "\22" then
-		group = "Constant"
+		return git_mode_groups.Constant
 	end
-	if git_mode_group == group then
-		return false
-	end
-	git_mode_group = group
+	return git_mode_groups.Identifier
+end
+local function set_git_mode_highlight(group)
 	local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
 	local accent = vim.api.nvim_get_hl(0, { name = group, link = false })
 	local bg = (accent.reverse and accent.bg or accent.fg) or normal.fg or 0x808080
@@ -38,7 +38,7 @@ local function set_git_mode_highlight()
 	if contrast(fg) < 4.5 then
 		fg, ctermfg = background_luminance > 0.179 and 0x000000 or 0xffffff, background_luminance > 0.179 and 0 or 15
 	end
-	vim.api.nvim_set_hl(0, "NopackGitBranch", {
+	vim.api.nvim_set_hl(0, git_mode_groups[group], {
 		fg = fg,
 		bg = bg,
 		ctermfg = ctermfg,
@@ -47,12 +47,13 @@ local function set_git_mode_highlight()
 		reverse = false,
 		nocombine = true,
 	})
-	return true
 end
 local function set_nopack_status_highlights()
 	vim.api.nvim_set_hl(0, "NopackLspMissing", { fg = "#ffffff", bg = "#af0000", bold = true })
-	git_mode_group = nil
-	set_git_mode_highlight()
+	for group in pairs(git_mode_groups) do
+		set_git_mode_highlight(group)
+	end
+	git_mode_highlight = git_mode_highlight_for(vim.api.nvim_get_mode().mode)
 	local error_hl
 	for _, suffix in ipairs({ "NC", "" }) do
 		error_hl = vim.api.nvim_get_hl(0, { name = "StatusLine" .. suffix, link = false })
@@ -89,7 +90,9 @@ vim.api.nvim_create_autocmd("ColorScheme", {
 vim.api.nvim_create_autocmd("ModeChanged", {
 	group = "nopack-status-highlights",
 	callback = function()
-		if set_git_mode_highlight() then
+		local group = git_mode_highlight_for(vim.api.nvim_get_mode().mode)
+		if group ~= git_mode_highlight then
+			git_mode_highlight = group
 			vim.cmd("redrawstatus")
 		end
 	end,
@@ -124,7 +127,7 @@ function _G.NopackGitStatus()
 	if not status or status == "" then
 		return ""
 	end
-	return "%#NopackGitBranch# " .. status:gsub("%%", "%%%%") .. " %*"
+	return "%#" .. git_mode_highlight .. "# " .. status:gsub("%%", "%%%%") .. " %*"
 end
 function _G.NopackDiagnosticStatus()
 	local buf = vim.api.nvim_get_current_buf()
