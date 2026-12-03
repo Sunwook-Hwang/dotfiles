@@ -130,6 +130,10 @@ function _G.NopackGitStatus()
 	return "%#" .. git_mode_highlight .. "# " .. status:gsub("%%", "%%%%") .. " %*"
 end
 function _G.NopackDiagnosticStatus()
+	-- Nothing can report diagnostics before vim.diagnostic loads; keep it off the startup path.
+	if not package.loaded["vim.diagnostic"] then
+		return ""
+	end
 	local buf = vim.api.nvim_get_current_buf()
 	local counts = diagnostic_counts[buf]
 	if not counts then

@@ -5,7 +5,14 @@ local shared = require("state")
 -- ============= DIAGNOSTICS =============
 -- =========================================
 -- <leader>ld/lD/sd: current line, buffer list or all diagnostics; [d/]d: navigate; <leader>lt: toggle display.
-shared.map("n", "<leader>ld", policy.guard(vim.diagnostic.open_float), "Line diagnostics")
+shared.map(
+	"n",
+	"<leader>ld",
+	policy.guard(function(...)
+		return vim.diagnostic.open_float(...)
+	end),
+	"Line diagnostics"
+)
 shared.map(
 	"n",
 	"<leader>lD",
