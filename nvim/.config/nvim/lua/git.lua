@@ -726,6 +726,11 @@ end
 -- No editor API or main-thread upvalues in this function: luv serializes it.
 local function compute_git_marks(base, current, count, dos, bom)
 	local ok, result = pcall(function()
+		-- rvim's native diff when present (same marks); nvim has no such module and runs the Lua below.
+		local has_native, native = pcall(require, "vim.rvim.git")
+		if has_native then
+			return assert(native.marks(base, current, count, dos, bom), "Git diff failed")
+		end
 		-- Decode index text like the buffer; Unix buffers can contain literal CRs.
 		if dos then
 			base = base:gsub("\r\n", "\n")
