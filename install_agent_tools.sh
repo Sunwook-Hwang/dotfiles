@@ -233,6 +233,7 @@ if "$install_antigravity" && ! "$install_codex" && ! "$install_claude"; then
   install_gsd --antigravity
   install_antigravity_pstack
   install_awesome_design_md
+  link_local_skills "$CURDIR" "$HOME" "$BACKUP_DIR"
   exit 0
 fi
 
@@ -350,5 +351,6 @@ if "$install_antigravity"; then
   install_antigravity_pstack
 fi
 install_awesome_design_md
+link_local_skills "$CURDIR" "$HOME" "$BACKUP_DIR"
 echo "Agent tools installed."
 echo "Start a new Codex or Claude Code session to load the new tools."

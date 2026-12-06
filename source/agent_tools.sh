@@ -64,3 +64,32 @@ install_gsd() {
   fi
   npx --yes --prefer-online "$GSD_PACKAGE" --global "$@"
 }
+
+# Link local custom skills (dotfiles/skills and optional sibling private-skills/skills)
+# into every agent's skill folder. Usage: link_local_skills <repo_root> [target_home] [backup_dir]
+link_local_skills() {
+  local repo_root="$1"
+  local target="${2:-$HOME}"
+  local backup_dir="${3:-$target/.backup_dotfiles/$(date +%Y%m%d_%H%M%S)/local-skills}"
+  local private_dir="${PRIVATE_SKILLS_DIR:-$(dirname "$repo_root")/private-skills}"
+  local skills_root skill_dir name dest_root dest
+  for skills_root in "$repo_root/skills" "$private_dir/skills"; do
+    [[ -d "$skills_root" ]] || continue
+    for skill_dir in "$skills_root"/*; do
+      [[ -d "$skill_dir" && -f "$skill_dir/SKILL.md" ]] || continue
+      name="${skill_dir##*/}"
+      for dest_root in "$target/.agents/skills" "$target/.claude/skills" "$target/.gemini/config/skills"; do
+        dest="$dest_root/$name"
+        [[ -L "$dest" && "$(readlink "$dest")" == "$skill_dir" ]] && continue
+        if [[ -e "$dest" || -L "$dest" ]]; then
+          mkdir -p "$backup_dir/${dest_root#"$target"/}"
+          echo "Backing up existing $dest -> $backup_dir/${dest#"$target"/}"
+          mv "$dest" "$backup_dir/${dest#"$target"/}"
+        fi
+        mkdir -p "$dest_root"
+        ln -s "$skill_dir" "$dest"
+        echo "Linked $dest -> $skill_dir"
+      done
+    done
+  done
+}
