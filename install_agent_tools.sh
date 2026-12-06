@@ -202,20 +202,45 @@ install_awesome_design_md() {
   local commit
   commit=$(git ls-remote "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY" HEAD | cut -f1)
   [[ -n "$commit" ]] || { echo "Could not read the latest commit of $AWESOME_DESIGN_MD_REPOSITORY." >&2; exit 1; }
-  if [[ -d "$dest/design-md" && "$(cat "$skills_state/awesome-design-md" 2>/dev/null)" == "$commit" ]]; then
+  if [[ -d "$dest/design-md" && -f "$dest/SKILL.md" && "$(cat "$skills_state/awesome-design-md" 2>/dev/null)" == "$commit" ]]; then
     echo "awesome-design-md is already up to date."
-    return 0
+  else
+    local tmp
+    tmp=$(mktemp -d)
+    git clone --quiet --depth 1 "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY" "$tmp/repo"
+    rm -rf "$tmp/repo/.git"
+    cat >"$tmp/repo/SKILL.md" <<'EOF'
+---
+name: awesome-design-md
+description: >-
+  Use when the user wants to apply a brand design system (DESIGN.md from
+  VoltAgent/awesome-design-md) to a project or UI — including Korean requests
+  like 디자인 시스템 적용, DESIGN.md, 브랜드 스타일, Linear 스타일, Stripe 스타일.
+---
+
+# awesome-design-md
+
+Local curated brand `DESIGN.md` templates live in `design-md/<brand>/DESIGN.md` inside this skill directory.
+
+1. List available brands with `ls <skill_dir>/design-md`.
+2. Copy the chosen brand's `<skill_dir>/design-md/<brand>/DESIGN.md` into the project root as `./DESIGN.md` (or read it directly).
+3. Follow its exact color tokens, typography, spacing, and component rules when building or styling UI.
+EOF
+    mkdir -p "$HOME/.agents" "$skills_state"
+    rm -rf "$dest"
+    mv "$tmp/repo" "$dest"
+    rm -rf "$tmp"
+    printf '%s\n' "$commit" >"$skills_state/awesome-design-md"
+    echo "Synced awesome-design-md ($commit) -> $dest"
   fi
-  local tmp
-  tmp=$(mktemp -d)
-  git clone --quiet --depth 1 "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY" "$tmp/repo"
-  rm -rf "$tmp/repo/.git"
-  mkdir -p "$HOME/.agents" "$skills_state"
-  rm -rf "$dest"
-  mv "$tmp/repo" "$dest"
-  rm -rf "$tmp"
-  printf '%s\n' "$commit" >"$skills_state/awesome-design-md"
-  echo "Synced awesome-design-md ($commit) -> $dest"
+  local root link
+  for root in "$HOME/.agents/skills" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.gemini/config/skills"; do
+    mkdir -p "$root"
+    link="$root/awesome-design-md"
+    [[ -L "$link" && "$(readlink "$link")" == "$dest" ]] && continue
+    rm -rf "$link"
+    ln -s "$dest" "$link"
+  done
 }
 
 clean_broken_skill_links() {
