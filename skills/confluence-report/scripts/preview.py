@@ -30,6 +30,8 @@ pre { background: #F4F5F7; padding: 12px 14px; border-radius: 4px; overflow-x: a
 pre code { background: none; padding: 0; }
 img { max-width: 100%; height: auto; border: 1px solid #EBECF0; border-radius: 3px; }
 .missing-img { display: inline-block; padding: 8px 12px; border: 1px dashed #DE350B; color: #DE350B; background: #FFEBE6; }
+ul.todo { list-style: none; padding-left: 4px; }
+ul.todo li { margin: 6px 0; }
 .chart-note { color: #6B778C; font-size: 12px; margin: 12px 0 0; }
 """
 
@@ -59,6 +61,21 @@ def convert_fragment(xhtml_path: Path) -> str:
                 w_attr = f' width="{html.escape(width)}"' if width else ""
                 return f'<img src="{html.escape(src)}" alt="{html.escape(alt)}"{w_attr}/>'
             return '<span class="missing-img">[Empty ac:image]</span>'
+
+        if tag == f"{{{AC_NS}}}task-list":
+            items = "".join(render_node(c) for c in elem)
+            return f'<ul class="todo">{items}</ul>'
+
+        if tag == f"{{{AC_NS}}}task":
+            status = elem.findtext(f"{{{AC_NS}}}task-status", "").strip()
+            body = elem.find(f"{{{AC_NS}}}task-body")
+            inner = ""
+            if body is not None:
+                inner = html.escape(body.text or "") + "".join(
+                    render_node(c) + html.escape(c.tail or "") for c in body
+                )
+            box = "&#9745;" if status == "complete" else "&#9744;"
+            return f"<li>{box} {inner}</li>"
 
         if tag == f"{{{AC_NS}}}structured-macro":
             name = elem.attrib.get(f"{{{AC_NS}}}name", "")

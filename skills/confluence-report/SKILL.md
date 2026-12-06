@@ -27,7 +27,7 @@ Write like a senior engineer leaving concise notes for teammates — never like 
   - Good: `Redis 캐시 적용으로 P95 응답시간 420ms → 140ms (-66.7%) 단축.`
   - Bad: `향후 지속적인 모니터링을 통해 안정성을 확보할 예정입니다.`
   - Good: `다음 주 배포 후 24시간 에러율 0.1% 미만 여부 확인.`
-- Prefer short declarative sentences or concise noun-ending bullets (`~적용`, `~수정`, `~확인`). State uncertainty plainly (`원인 미확인`, `[TBD]`).
+- Write Korean in polite form (존댓말: `~했습니다`, `~입니다`, `~합니다`) with short declarative sentences. Table cells and metrics may stay as bare nouns or numbers. State uncertainty plainly (`원인을 확인하지 못했습니다`, `[TBD]`).
 - If `unslop` is installed, run it on the prose only; leave numbers and XHTML as written.
 
 ## Plain Formatting Principle
@@ -39,12 +39,12 @@ Write like a senior engineer leaving concise notes for teammates — never like 
 ## Workflow
 
 1. **Identify report type** (ask only if ambiguous):
-   - **Weekly Report (`weekly`)**: 요약, 완료, 진행 중, 다음 주 계획, 이슈/공유 사항
-   - **Experiment Report (`experiment`)**: 목적·가설, 실험 조건, 결과 비교표, 분석, 결론·후속 조치
+   - **Weekly Report (`weekly`)**: 워킹 아이템별 `<h2>` 섹션을 만들고, 각 섹션에 `요약`(불릿), `완료`(불릿), `진행 상황`(체크포인트 투두리스트 `ac:task-list`, 남은 일이 없으면 불릿 한 줄)을 `<h3>`으로 씁니다. 끝에 `이슈 / 공유 사항`을 둡니다. 수치 비교, 추세, 스크린샷이 있으면 해당 아이템 아래에 표, 그래프, 이미지를 넣습니다. 워킹 아이템 이름은 사용자 표현을 따르고, 불분명하면 커밋·노트에서 묶어 제안한 뒤 확인받습니다.
+   - **Experiment Report (`experiment`)**: 목적·가설, 실험 조건, 결과(불릿), 분석, 결론·후속 조치
    - **Project/Task Result Report (`result`)**: 개요, 주요 변경사항, 검증 결과, 이슈·후속 조치
 2. **Weekly carry-over mode (이어쓰기)**:
    - Works with **either** a previous `.xhtml` file **or** pasted text / notes / chat context from last week.
-   - Carry forward prior `진행 중` items: promote finished ones to `완료`, update progress/ETA on ongoing ones, add new items, and advance the date range.
+   - Keep the same working-item sections. Move finished checkpoints into `완료`, keep unfinished ones in `진행 상황`, add new items under the matching section, drop items completed in earlier weeks, and advance the date range.
 3. **Gather real facts & inspect visuals**:
    - Inspect relevant commits, logs, CSV/JSON data, or files before writing. Never fabricate metrics or dates; mark missing values `[TBD]`.
    - For user-provided screenshots or graphs, view each image first and place it directly under the section it supports (`결과`, `주요 변경사항`, `분석`, `이슈`).
@@ -68,7 +68,9 @@ Write like a senior engineer leaving concise notes for teammates — never like 
    python3 "<skill_dir>/scripts/preview.py" "<output.xhtml>"
    ```
 
-## Data to Tables & Charts
+## Tables & Charts (when they help)
+
+Default is bullets and todo lists. Add a table, chart, or image where it carries something bullets cannot: several numbers to compare, a trend, a screenshot. Skip it when an item is plain text.
 
 - **Tables**: Turn raw CSV/JSON/log metrics into clean `<table>` blocks with `<thead>`/`<tbody>`, explicit units, and Delta column when comparing Baseline vs Experiment.
 - **Charts**: Use Confluence's built-in **Chart macro** (`<ac:structured-macro ac:name="chart">`) with the data table inside it. Confluence draws the chart, so no image files, Python, or fonts are needed. See the snippet in [references/templates.md](./references/templates.md).

@@ -1,6 +1,6 @@
 # Confluence Storage Format XHTML Templates (Plain)
 
-All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) unless explicitly requested.
+All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) and use tables and charts only where they help (see Optional sections).
 
 ---
 
@@ -10,57 +10,37 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 <h1>[YYYY-MM-DD ~ YYYY-MM-DD] 위클리 리포트</h1>
 <p><strong>작성자:</strong> [TBD] / <strong>기간:</strong> YYYY-MM-DD ~ YYYY-MM-DD</p>
 
-<h2>요약</h2>
+<h2>[워킹 아이템 A]</h2>
+<h3>요약</h3>
 <ul>
-  <li>핵심 내용 1</li>
-  <li>핵심 내용 2</li>
+  <li>[이번 주 핵심 1~2줄]</li>
+</ul>
+<h3>완료</h3>
+<ul>
+  <li>[끝낸 일 / PR / 지표]</li>
+</ul>
+<h3>진행 상황</h3>
+<ac:task-list>
+  <ac:task><ac:task-id>1</ac:task-id><ac:task-status>complete</ac:task-status><ac:task-body>[끝낸 체크포인트]</ac:task-body></ac:task>
+  <ac:task><ac:task-id>2</ac:task-id><ac:task-status>incomplete</ac:task-status><ac:task-body>[남은 체크포인트] (예정일 YYYY-MM-DD)</ac:task-body></ac:task>
+</ac:task-list>
+<!-- 필요할 때만 이 아이템 아래에 표, 그래프, 이미지를 넣는다 (아래 Optional 섹션 참고) -->
+
+<h2>[워킹 아이템 B]</h2>
+<h3>요약</h3>
+<ul>
+  <li>[이번 주 핵심]</li>
+</ul>
+<h3>완료</h3>
+<ul>
+  <li>[끝낸 일]</li>
+</ul>
+<h3>진행 상황</h3>
+<ul>
+  <li>남은 작업 없음</li>
 </ul>
 
-<h2>1. 완료</h2>
-<table>
-  <thead>
-    <tr>
-      <th>구분</th>
-      <th>내용</th>
-      <th>결과 / 비고</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>[영역]</td>
-      <td>[작업 내용]</td>
-      <td>[PR / 문서 / 지표]</td>
-    </tr>
-  </tbody>
-</table>
-
-<h2>2. 진행 중</h2>
-<table>
-  <thead>
-    <tr>
-      <th>구분</th>
-      <th>내용</th>
-      <th>진척</th>
-      <th>예정일</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>[영역]</td>
-      <td>[진행 내용]</td>
-      <td>60%</td>
-      <td>YYYY-MM-DD</td>
-    </tr>
-  </tbody>
-</table>
-
-<h2>3. 다음 주 계획</h2>
-<ul>
-  <li>[계획 1]</li>
-  <li>[계획 2]</li>
-</ul>
-
-<h2>4. 이슈 / 공유 사항</h2>
+<h2>이슈 / 공유 사항</h2>
 <ul>
   <li>없음 (또는 이슈 및 확인 필요 사항 기재)</li>
 </ul>
@@ -82,57 +62,18 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 </ul>
 
 <h2>2. 실험 조건</h2>
-<table>
-  <thead>
-    <tr>
-      <th>항목</th>
-      <th>Baseline</th>
-      <th>Experiment</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>데이터셋</td>
-      <td>[TBD]</td>
-      <td>[TBD]</td>
-    </tr>
-    <tr>
-      <td>주요 설정</td>
-      <td><code>[baseline]</code></td>
-      <td><code>[experiment]</code></td>
-    </tr>
-    <tr>
-      <td>환경</td>
-      <td colspan="2">[하드웨어 / 런타임 버전]</td>
-    </tr>
-  </tbody>
-</table>
+<ul>
+  <li><strong>데이터셋:</strong> [TBD]</li>
+  <li><strong>Baseline:</strong> <code>[baseline 설정]</code></li>
+  <li><strong>Experiment:</strong> <code>[experiment 설정]</code></li>
+  <li><strong>환경:</strong> [하드웨어 / 런타임 버전]</li>
+</ul>
 
 <h2>3. 결과</h2>
-<table>
-  <thead>
-    <tr>
-      <th>지표</th>
-      <th>Baseline</th>
-      <th>Experiment</th>
-      <th>변화량</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>[핵심 지표]</td>
-      <td>0.00</td>
-      <td>0.00</td>
-      <td>+0.0%</td>
-    </tr>
-    <tr>
-      <td>[보조 지표]</td>
-      <td>0.00</td>
-      <td>0.00</td>
-      <td>0.0%</td>
-    </tr>
-  </tbody>
-</table>
+<ul>
+  <li>[핵심 지표]: Baseline 0.00 → Experiment 0.00 (+0.0%, N=[TBD])</li>
+  <li>[보조 지표]: Baseline 0.00 → Experiment 0.00 (0.0%)</li>
+</ul>
 
 <h2>4. 분석</h2>
 <ul>
@@ -159,22 +100,9 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 <p>[무엇을 왜 변경했고 결과가 어떤지 2~3줄로 정리]</p>
 
 <h2>2. 주요 변경사항</h2>
-<table>
-  <thead>
-    <tr>
-      <th>대상</th>
-      <th>변경 전</th>
-      <th>변경 후</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>[대상]</code></td>
-      <td>[이전 동작]</td>
-      <td>[변경된 동작]</td>
-    </tr>
-  </tbody>
-</table>
+<ul>
+  <li><code>[대상]</code>: [이전 동작] → [변경된 동작]</li>
+</ul>
 
 <h2>3. 검증 결과</h2>
 <ul>
@@ -189,7 +117,24 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 
 ---
 
-## Optional: Chart (Confluence built-in Chart macro)
+## Optional: Table (only when the user asks)
+
+Reports use bullets by default. Add a table when several numbers need side-by-side comparison, or when the user asks.
+
+```xml
+<table>
+  <thead>
+    <tr><th>지표</th><th>Baseline</th><th>Experiment</th><th>변화량</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>[지표]</td><td>0.00</td><td>0.00</td><td>+0.0%</td></tr>
+  </tbody>
+</table>
+```
+
+---
+
+## Optional: Chart (only when a trend or multi-series comparison needs it; Confluence built-in Chart macro)
 
 Confluence renders the chart from the table inside the macro. First header row = categories (x-axis); each following row = one series. Keep `colors` muted.
 
