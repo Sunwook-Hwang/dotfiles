@@ -28,11 +28,9 @@ for name in nvim rvim; do
     rm "$TARGET/.config/$name"
   fi
 done
-# install_dotfiles.sh links custom skills (and optional sibling private-skills) into each agent's skill folder.
-private_skills_dir="${PRIVATE_SKILLS_DIR:-$(dirname "$CURDIR")/private-skills}"
-for skills_root in "$CURDIR/skills" "$private_skills_dir/skills"; do
-  [[ -d "$skills_root" ]] || continue
-  for skill_dir in "$skills_root"/*; do
+# install_dotfiles.sh / install_agent_tools.sh link custom skills under skills/<name>/ into each agent's skill folder.
+if [[ -d "$CURDIR/skills" ]]; then
+  for skill_dir in "$CURDIR/skills"/*; do
     [[ -d "$skill_dir" ]] || continue
     name="${skill_dir##*/}"
     for dest_root in "$TARGET/.agents/skills" "$TARGET/.claude/skills" "$TARGET/.gemini/config/skills"; do
@@ -42,6 +40,6 @@ for skills_root in "$CURDIR/skills" "$private_skills_dir/skills"; do
       fi
     done
   done
-done
+fi
 
 echo "Done."
