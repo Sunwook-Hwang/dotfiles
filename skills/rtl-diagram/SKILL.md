@@ -63,6 +63,7 @@ Follow [references/hw-diagram-principles.md](./references/hw-diagram-principles.
 - **Left-to-right flow**: inputs on the left, outputs and inouts on the right.
 - **Bus slash (`/N`)**: multi-bit buses (`width > 1`) use a heavy line (`2.8px`) with a diagonal slash `/` and bit-width `/N`; 1-bit scalars use a thin line (`1.4px`).
 - **Clock & reset**: clocks use green wires + an interior triangle (`▶`) at the pin; resets (`rst`, `rst_n`, `reset`) use amber wires.
+- **External vs. internal connectivity (4-way distinction)**: direct external/block wires = solid line; combinational `assign`/MUX pass-throughs = dashed gray line (`(mux)`/`(assign)`); internal sequential/FSM nets = italic gray stub label (never a red circle); truly unbound pins (`pin.net is None`) = red hollow circle.
 - **Active-low & unconnected**: active-low pins (`*_n`, `*_b`, `n_*`) get a hollow inversion bubble at the pin edge; unconnected pins get a red hollow circle.
 - **Wire junctions**: T-junctions only (no 4-way `+` crosses); fan-out > 2 gets a junction dot; crossing wires without a dot do not connect.
 - **Logical pin order & CDC**: pins inside each block sort as clock/reset → control/addr → data → debug/test; multi-clock designs tint blocks by clock domain and flag cross-domain wires as dashed magenta `[CDC]`.

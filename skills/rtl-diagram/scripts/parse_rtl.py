@@ -354,6 +354,29 @@ def parse_ports(port_header, body, constants, warnings, mod_name):
     return ports
 
 
+
+def parse_assigns(body, known_nets):
+    """Extract combinational `assign dst = rhs;` links between known nets/ports."""
+    assigns = []
+    seen = set()
+    for m in re.finditer(r"\bassign\s+(\w+)\s*(?:\[[^\]]+\])?\s*=\s*([^;]+);", body):
+        dst = m.group(1)
+        rhs = m.group(2)
+        if dst not in known_nets:
+            continue
+        srcs = []
+        for tok in re.findall(r"\b([A-Za-z_]\w*)\b", rhs):
+            if tok != dst and tok in known_nets and tok not in srcs:
+                srcs.append(tok)
+        if srcs:
+            key = (dst, tuple(srcs))
+            if key not in seen:
+                seen.add(key)
+                qcount = rhs.count("?")
+                sel = rhs.split("?", 1)[0].strip() if qcount else None
+                assigns.append({"dst": dst, "srcs": srcs, "mux": qcount > 0, "mux_n": (qcount + 1) if qcount else 0, "sel": sel})
+    return assigns
+
 def parse_signals(body, constants, port_names):
     signals = []
     seen = set(port_names)
@@ -492,6 +515,7 @@ def parse_sources(paths):
         insts, binds = parse_instances_and_bindings(info["body"], name, modules, parent_nets, warnings)
         modules[name]["instances"] = insts
         modules[name]["bindings"] = binds
+        modules[name]["assigns"] = parse_assigns(info["body"], parent_nets)
         for b in binds:
             if b["net"] not in parent_nets:
                 warnings.append(f"{name}: {b['inst']}.{b['port']} bound to unknown net '{b['net']}'")

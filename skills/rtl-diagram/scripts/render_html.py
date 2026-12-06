@@ -112,17 +112,41 @@ def build_nets(top_name, model):
     return blocks, parent_pins
 
 
-def net_pins(blocks, parent_pins):
-    nets = {}
+def net_pins(blocks, parent_pins, assigns=None):
+    all_nets = {}
     for pin in parent_pins:
         if pin.net:
-            nets.setdefault(pin.net, []).append(pin)
+            all_nets.setdefault(pin.net, []).append(pin)
     for block in blocks.values():
         for pin in block.pins:
             if pin.net:
-                nets.setdefault(pin.net, []).append(pin)
-    # a net seen by a single pin has nothing to connect to, so it is not drawn
-    return {net: pins for net, pins in nets.items() if len(pins) > 1}
+                all_nets.setdefault(pin.net, []).append(pin)
+    # Direct pin-to-pin nets
+    nets = {net: pins for net, pins in all_nets.items() if len(pins) > 1}
+    # Combinational assign / MUX bridges: only link an unwired child-block pin to an unwired boundary port (or another unwired child pin)
+    assign_meta = {}
+    for a in (assigns or []):
+        dst_pins = all_nets.get(a["dst"], [])
+        if len(dst_pins) != 1:
+            continue
+        dst_pin = dst_pins[0]
+        for src in a["srcs"]:
+            src_pins = all_nets.get(src, [])
+            if len(src_pins) != 1:
+                continue
+            src_pin = src_pins[0]
+            # Never bridge boundary-to-boundary or self-to-self; require at least one child block pin
+            if src_pin is dst_pin or (src_pin.owner == "parent" and dst_pin.owner == "parent"):
+                continue
+            # Skip wide status-concatenation readback registers whose width differs from a 1-bit tap
+            sw, dw = src_pin.port.get("width") or 1, dst_pin.port.get("width") or 1
+            if sw != dw:
+                continue
+            vname = f"{src}->{a['dst']}"
+            if vname not in nets:
+                nets[vname] = [src_pin, dst_pin]
+                assign_meta[vname] = {"src": src, "dst": a["dst"], "mux": a.get("mux", False), "mux_n": a.get("mux_n", 2), "sel": a.get("sel")}
+    return nets, assign_meta
 
 
 def is_driver(pin):
@@ -203,7 +227,7 @@ def fold_layers(layers, max_cols):
 
 def layout(top_name, model, max_cols=None):
     blocks, parent_pins = build_nets(top_name, model)
-    nets = net_pins(blocks, parent_pins)
+    nets, assign_meta = net_pins(blocks, parent_pins, model["modules"][top_name].get("assigns"))
     layers = assign_layers(blocks, nets) if blocks else []
     layers = fold_layers(layers, max_cols)
     order_layers(layers, nets)
@@ -251,9 +275,26 @@ def layout(top_name, model, max_cols=None):
             continue
         driver = next((p for p in pins if is_driver(p)), pins[0])
         width = max([(p.port["width"] or 1) for p in pins])
-        text = net + (" " + width_label(width) if width > 1 else "")
-        need = STUB + len(text) * 6.8 + 24
+        if net in assign_meta and assign_meta[net]["mux"]:
+            am = assign_meta[net]
+            need = STUB + (len(am["src"]) + len(am["dst"])) * 6.8 + 66
+        else:
+            text = net + (" " + width_label(width) if width > 1 else "")
+            need = STUB + len(text) * 6.8 + 24
         label_need[driver.gap] = max(label_need.get(driver.gap, 0), need)
+    wired_ids = {id(q) for ps in nets.values() for q in ps}
+    for block in blocks.values():
+        for pin in block.pins:
+            if pin.net is not None and id(pin) not in wired_ids:
+                g = pin_gap(pin)
+                need = STUB + len(pin.net) * 6.2 + 18
+                label_need[g] = max(label_need.get(g, 0), need)
+    if blocks:
+        for pin in parent_pins:
+            if id(pin) not in wired_ids:
+                g = pin_gap(pin)
+                need = STUB + len("internal") * 6.2 + 24
+                label_need[g] = max(label_need.get(g, 0), need)
     gap_w = [max(76, label_need.get(g, 0)) + SLOT * len(slots.get(g, [])) for g in range(K + 1)]
     if K == 0:
         gap_w = [80]
@@ -321,7 +362,7 @@ def layout(top_name, model, max_cols=None):
         n = len(ports)
         wanted = []
         for i, pin in enumerate(ports):
-            ys = [o.y for o in nets.get(pin.net, []) if o.owner != "parent"]
+            ys = [o.y for ps in nets.values() if pin in ps for o in ps if o.owner != "parent"]
             wanted.append(sum(ys) / len(ys) if ys else body_y0 + body_h * (i + 0.5) / n)
         order = sorted(range(n), key=lambda i: wanted[i])
         floor = body_y0 + ROW / 2
@@ -336,7 +377,7 @@ def layout(top_name, model, max_cols=None):
     boundary_y1 = max(boundary_y1, lowest + ROW)
 
     return {
-        "blocks": blocks, "parent_pins": parent_pins, "nets": nets, "layers": layers,
+        "blocks": blocks, "parent_pins": parent_pins, "nets": nets, "assign_meta": assign_meta, "layers": layers,
         "lanes": lanes, "lane_index": lane_index, "lane_y0": boundary_y0 + 22,
         "bx0": boundary_x0, "bx1": boundary_x1, "by0": boundary_y0, "by1": boundary_y1,
         "label_right": label_right, "slot_x": slot_x,
@@ -396,7 +437,8 @@ def choose_plan(top_name, model, aspect=None):
 
 def svg_for(top_name, model, aspect=None):
     plan = choose_plan(top_name, model, aspect=aspect)
-    blocks, parent_pins, nets = plan["blocks"], plan["parent_pins"], plan["nets"]
+    blocks, parent_pins, nets, assign_meta = plan["blocks"], plan["parent_pins"], plan["nets"], plan["assign_meta"]
+    wired_pins = {id(p) for ps in nets.values() for p in ps}
     out = []
     add = out.append
     by0, by1, bx0, bx1 = plan["by0"], plan["by1"], plan["bx0"], plan["bx1"]
@@ -432,12 +474,17 @@ def svg_for(top_name, model, aspect=None):
         '.clk{stroke:#2e8b57}'
         '.rst{stroke:#b45309}'
         '.cdc{stroke:#c026d3;stroke-dasharray:5 3}'
+        '.asgn{stroke:#475569;stroke-dasharray:5 3}'
+        '.mux{fill:#f8fafc;stroke:#1f3a5f;stroke-width:1.4}'
+        '.muxtxt{font:600 8.5px system-ui,sans-serif;fill:#1f3a5f}'
+        '.net-asgn{fill:#475569}'
         '.net-cdc{fill:#c026d3}'
         '.slash{stroke:#1f3a5f;stroke-width:1.5}'
         '.inv{fill:#fff;stroke:#1f3a5f;stroke-width:1.4}'
         '.net{font:10.5px ui-monospace,Menlo,monospace;fill:#2d5fa8;paint-order:stroke;stroke:#fbfcfe;stroke-width:3.5px;stroke-linejoin:round}'
         '.net-clk{fill:#2e8b57}'
         '.net-rst{fill:#b45309}'
+        '.inet{font:italic 10px ui-monospace,Menlo,monospace;fill:#64748b;paint-order:stroke;stroke:#fbfcfe;stroke-width:3px;stroke-linejoin:round}'
         '.nc{fill:#fff;stroke:#c0392b;stroke-width:1.4}'
         '.dot{fill:#2d5fa8}'
         '.portglyph{fill:#fff;stroke:#1f3a5f;stroke-width:1.5}'
@@ -467,7 +514,9 @@ def svg_for(top_name, model, aspect=None):
         doms = {block_clk[p.owner] for p in pins if p.owner in block_clk}
         cdc = multi_clk and (not clock) and (not reset) and len(doms) > 1
         bus = any((p.port["width"] or 1) > 1 for p in pins)
-        cls = "wire" + (" bus" if bus else "") + (" clk" if clock else " rst" if reset else " cdc" if cdc else "")
+        ameta = assign_meta.get(net)
+        is_mux = bool(ameta and ameta["mux"])
+        cls = "wire" + (" bus" if bus else "") + (" clk" if clock else " rst" if reset else " cdc" if cdc else " asgn" if (ameta and not is_mux) else "")
         segs = route(net, pins, plan)
         for seg in segs:
             points = " ".join(f"{x:.1f},{y:.1f}" for x, y in seg)
@@ -484,7 +533,8 @@ def svg_for(top_name, model, aspect=None):
         driver = next((p for p in pins if is_driver(p)), pins[0])
         _, end = pin_ends(driver)
         w = max([p["width"] or 1 for p in (q.port for q in pins)])
-        label = (f"{net} /{w}" if w > 1 else net) + (" [CDC]" if cdc else "")
+        base_lbl = (f"{ameta['src']} (mux)" if ameta["mux"] else f"{ameta['src']} (assign)") if ameta else net
+        label = (f"{base_lbl} /{w}" if w > 1 else base_lbl) + (" [CDC]" if cdc else "")
         lane = plan["lane_index"].get(net)
         if lane is None:
             lx, ly = end[0] + 12 if w > 1 else end[0] + 6, end[1] - 6
@@ -494,10 +544,26 @@ def svg_for(top_name, model, aspect=None):
             ly = plan["lane_y0"] + LANE_PITCH * lane - 5
             lx = base_x + 12 if w > 1 else base_x + 4
             sx, sy = base_x + 7, plan["lane_y0"] + LANE_PITCH * lane
-        if w > 1:
-            add(f'<line class="slash" x1="{sx - 3:.1f}" y1="{sy + 4:.1f}" x2="{sx + 3:.1f}" y2="{sy - 4:.1f}"/>')
-        ncls = "net net-clk" if clock else ("net net-rst" if reset else ("net net-cdc" if cdc else "net"))
-        add(f'<text class="{ncls}" x="{lx:.1f}" y="{ly:.1f}">{html.escape(label)}</text>')
+        if is_mux and lane is None and len(pins) == 2:
+            _, p0 = pin_ends(pins[0])
+            _, p1 = pin_ends(pins[1])
+            xl, xr = (p0[0], p1[0]) if p0[0] <= p1[0] else (p1[0], p0[0])
+            mx = (xl + xr) / 2.0
+            my = p0[1]
+            # Standard IEEE 91 trapezoid MUX: wider left (inputs), narrower right (output)
+            pts = f"{mx - 13:.1f},{my - 10:.1f} {mx + 13:.1f},{my - 6:.1f} {mx + 13:.1f},{my + 6:.1f} {mx - 13:.1f},{my + 10:.1f}"
+            add(f'<polygon class="mux" points="{pts}"/>')
+            mux_lbl = f"{ameta.get('mux_n', 2)}:1"
+            add(f'<text class="muxtxt" x="{mx:.1f}" y="{my + 3:.1f}" text-anchor="middle">{mux_lbl}</text>')
+            if ameta.get("sel"):
+                add(f'<line class="stub" x1="{mx:.1f}" y1="{my - 14:.1f}" x2="{mx:.1f}" y2="{my - 8:.1f}"/>')
+            add(f'<text class="net" x="{mx - 18:.1f}" y="{my - 4:.1f}" text-anchor="end">{html.escape(ameta["src"])}</text>')
+            add(f'<text class="net" x="{mx + 18:.1f}" y="{my - 4:.1f}" text-anchor="start">{html.escape(ameta["dst"])}</text>')
+        else:
+            if w > 1:
+                add(f'<line class="slash" x1="{sx - 3:.1f}" y1="{sy + 4:.1f}" x2="{sx + 3:.1f}" y2="{sy - 4:.1f}"/>')
+            ncls = "net net-clk" if clock else ("net net-rst" if reset else ("net net-cdc" if cdc else ("net net-asgn" if ameta else "net")))
+            add(f'<text class="{ncls}" x="{lx:.1f}" y="{ly:.1f}">{html.escape(label)}</text>')
 
     for block in blocks.values():
         add(f'<g data-instance="{html.escape(block.inst)}" data-module="{html.escape(block.module)}">')
@@ -519,8 +585,11 @@ def svg_for(top_name, model, aspect=None):
             if is_active_low(port["name"]):
                 bx = pin.x - 3.5 if pin.side == "left" else pin.x + 3.5
                 add(f'<circle class="inv" cx="{bx:.1f}" cy="{pin.y:.1f}" r="3.2"/>')
-            if pin.net not in nets:
+            if pin.net is None:
                 add(f'<circle class="nc" cx="{end[0]:.1f}" cy="{end[1]:.1f}" r="3"/>')
+            elif id(pin) not in wired_pins:
+                ianchor, idx_x = ("end", -4) if pin.side == "left" else ("start", 4)
+                add(f'<text class="inet" x="{end[0] + idx_x:.1f}" y="{end[1] + 3.5:.1f}" text-anchor="{ianchor}">{html.escape(pin.net)}</text>')
             anchor, dx = ("start", 10) if pin.side == "left" else ("end", -10)
             add(f'<text class="pin" x="{pin.x + dx:.1f}" y="{pin.y + 4:.1f}" text-anchor="{anchor}"'
                 f' data-pin="{html.escape(block.inst)}.{html.escape(port["name"])}"'
@@ -548,8 +617,16 @@ def svg_for(top_name, model, aspect=None):
         label = pin_label(port) + (" " + width_label(port["width"]) if width_label(port["width"]) else "")
         if left:
             add(f'<text class="portname" x="{gx - 16:.1f}" y="{pin.y + 4:.1f}" text-anchor="end">{html.escape(label)}</text>')
+            if blocks and id(pin) not in wired_pins:
+                rst_p = (not port["clock"]) and is_reset(port["name"])
+                scls = "stub clk" if port["clock"] else ("stub rst" if rst_p else "stub")
+                add(f'<line class="{scls}" x1="{gx + 14:.1f}" y1="{pin.y:.1f}" x2="{gx + 14 + STUB:.1f}" y2="{pin.y:.1f}"/>')
+                add(f'<text class="inet" x="{gx + 18 + STUB:.1f}" y="{pin.y + 3.5:.1f}" text-anchor="start">internal</text>')
         else:
             add(f'<text class="portname" x="{gx + 20:.1f}" y="{pin.y + 4:.1f}">{html.escape(label)}</text>')
+            if blocks and id(pin) not in wired_pins:
+                add(f'<line class="stub" x1="{gx - 4 - STUB:.1f}" y1="{pin.y:.1f}" x2="{gx - 4:.1f}" y2="{pin.y:.1f}"/>')
+                add(f'<text class="inet" x="{gx - 8 - STUB:.1f}" y="{pin.y + 3.5:.1f}" text-anchor="end">internal</text>')
         add('</g>')
         drawn += port["count"]
     if ox or oy:
@@ -614,7 +691,7 @@ ul{{color:#8a5a00;font-size:13px}}
 <div class="wrap">{svg}</div>
 <p class="legend">IEEE 91 / IEC 60617-12 conventions: left-to-right flow (IN left, OUT/INOUT right),
 thick wire + diagonal slash (<code>/N</code>) = N-bit bus, green + <code>&#9654;</code> = clock,
-amber = reset, hollow circle at pin = active-low (<code>*_n</code>), red hollow circle = unconnected pin.
+amber = reset, hollow circle at pin = active-low (<code>*_n</code>), trapezoid [N:1] = N:1 MUX (solid wire per net), italic gray stub label = internal sequential/FSM net, red hollow circle = unconnected pin.
 Array ports are drawn as one pin and counted as N.</p>
 {summary_table(top_name, model)}
 {f"<ul>{notes_html}</ul>" if notes_html else ""}
@@ -686,7 +763,8 @@ def render_svg(top_name, model, aspect=None):
 def render_drawio(top_name, model, aspect=None):
     """Emit an editable draw.io (.drawio / mxGraphModel XML) file with glued orthogonal connectors."""
     plan = choose_plan(top_name, model, aspect=aspect)
-    blocks, parent_pins, nets = plan["blocks"], plan["parent_pins"], plan["nets"]
+    blocks, parent_pins, nets, assign_meta = plan["blocks"], plan["parent_pins"], plan["nets"], plan["assign_meta"]
+    wired_pins = {id(p) for ps in nets.values() for p in ps}
     bx0, bx1, by0, by1 = plan["bx0"], plan["bx1"], plan["by0"], plan["by1"]
     width = int(bx1 + plan["label_right"] + MARGIN)
     height = int(by1 + MARGIN + 20)
@@ -743,7 +821,7 @@ def render_drawio(top_name, model, aspect=None):
             prefix = "&#9654; " if port["clock"] else ("&#9675; " if is_active_low(port["name"]) else "")
             label = f"{prefix}{pin_label(port)}" + (f" {suffix}" if suffix else "")
             align = "left" if left else "right"
-            unconn = pin.net not in nets
+            unconn = pin.net is None
             stroke = "#c0392b" if unconn else "none"
             fill = "#fff5f5" if unconn else "none"
             font_col = "#2e8b57" if port["clock"] else ("#b45309" if is_reset(port["name"]) else "#1b2a3d")
@@ -800,9 +878,12 @@ def render_drawio(top_name, model, aspect=None):
         bus = any((p.port["width"] or 1) > 1 for p in pins)
         w = max([p.port["width"] or 1 for p in pins])
         bidir = any(p.port["dir"] == "inout" for p in pins)
-        color = "#2e8b57" if clock else ("#b45309" if reset else ("#c026d3" if cdc else "#2d5fa8"))
+        ameta = assign_meta.get(net)
+        color = "#2e8b57" if clock else ("#b45309" if reset else ("#c026d3" if cdc else ("#475569" if ameta else "#2d5fa8")))
+        dashed = "dashed=1;" if (cdc or ameta) else ""
         sw = 2.6 if bus else 1.4
-        label = (f"{net} /{w}" if w > 1 else net) + (" [CDC]" if cdc else "")
+        base_lbl = (f"{ameta['src']} (mux)" if ameta["mux"] else f"{ameta['src']} (assign)") if ameta else net
+        label = (f"{base_lbl} /{w}" if w > 1 else base_lbl) + (" [CDC]" if cdc else "")
         driver = next((p for p in pins if is_driver(p)), pins[0])
         targets = [p for p in pins if p is not driver]
         for idx, dst in enumerate(targets):
@@ -817,7 +898,7 @@ def render_drawio(top_name, model, aspect=None):
                 f'<mxCell id="{eid}" value="{esc(edge_label)}" '
                 f'style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;'
                 f'exitX={exit_x};exitY=0.5;exitDx=0;exitDy=0;entryX={entry_x};entryY=0.5;entryDx=0;entryDy=0;'
-                f'{arrows}strokeColor={color};strokeWidth={sw};fontFamily=monospace;fontSize=10;fontColor={color};'
+                f'{arrows}{dashed}strokeColor={color};strokeWidth={sw};fontFamily=monospace;fontSize=10;fontColor={color};'
                 f'labelBackgroundColor=#fbfcfe;" '
                 f'edge="1" parent="1" source="{src_id}" target="{dst_id}">'
                 f'<mxGeometry relative="1" as="geometry"/>'
