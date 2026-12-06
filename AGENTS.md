@@ -2,7 +2,9 @@
 
 ## Agent Skills & Tools Management
 
-Public skills in `dotfiles` are **installed together in one command (`./install_agent_tools.sh`)**, but **managed in two strictly separated tracks**:
+Public skills in `dotfiles` are **installed together in one command (`./install_agent_tools.sh`)**, **applied to every agent runtime**, and **managed in two strictly separated tracks**:
+
+- **All-Agent Parity (Mandatory)**: Every skill installed by this repo must be mapped/applied to **all three agent runtimes** — **Codex** (`~/.agents/skills`), **Claude Code** (`~/.claude/skills`), and **Antigravity (`agy`)** (`~/.gemini/config/skills`) — unless a runtime already receives the exact same tool as a native plugin (e.g. `superpowers`, `compound-engineering`, `code-simplifier`). Never add a skill for only one agent.
 
 1. **Track A — Upstream Public Repo List (`source/agent_tools.sh` + `install_agent_tools.sh` → `.source/`)**
    - For any skill/plugin with an upstream public repository (e.g. `pstack`, `VoltAgent/awesome-design-md`, `superpowers`, `compound-engineering`, `code-simplifier`, `gsd-core`).
