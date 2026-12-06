@@ -309,7 +309,8 @@ def doc_locations(doc):
         a: (s["id"], t["id"])
         for s in doc["value"].get("spaces", [])
         for t in s.get("tabs", [])
-        for a in app_blocks(t["root"], {})
+        for a in app_blocks(t.get("root") or {}, {})
+        if a
     }
 
 
@@ -317,8 +318,13 @@ def attached_target(got):
     """If this terminal's foreground is `hc attach <addr>`, return <addr>."""
     argv = (got.get("foreground") or {}).get("argv") or []
     if len(argv) >= 3 and os.path.basename(argv[0]) == "hc" and argv[1] == "attach":
-        return argv[2]
+        return next((a for a in argv[2:] if not a.startswith("-")), None)
     return None
+
+
+def is_auto_tab_label(tab):
+    """True when a TUI tab's label is still its default auto-assigned number."""
+    return tab.get("number") is not None and tab.get("label") == str(tab["number"])
 
 
 class Watch:
@@ -394,7 +400,7 @@ class Watch:
             del self.reported[pane]
         attached_via_hc = {target for got in linked.values() if (target := attached_target(got))}
         for address, got in unlinked.items():
-            if address in attached_via_hc:
+            if address in attached_via_hc or (got.get("name") and got["name"] in attached_via_hc):
                 continue
             if time.time() - self.pending.get(address, 0) > PENDING_S:
                 # One at a time: the next tick sees the new pane and places its neighbours beside it.
@@ -567,7 +573,7 @@ class Watch:
         shown = {a for s in spaces for t in s.get("tabs", []) for a in app_blocks(t["root"], {})}
         ws_name = {self.map.gui("spaces", w["workspace_id"]): w.get("label") for w in workspaces}
         tab_name = {
-            self.map.gui("tabs", t["tab_id"]): "" if t.get("label") == str(t.get("number")) else (t.get("label") or "")
+            self.map.gui("tabs", t["tab_id"]): "" if is_auto_tab_label(t) else (t.get("label") or "")
             for t in tabs
         }
         for address in sorted(want):
@@ -605,18 +611,16 @@ class Watch:
 
     def names(self, doc, nodes, workspaces, tabs):
         """Each name follows the side that changed it since the last sync; the TUI wins a tie."""
-        items = [("workspace", w["workspace_id"], w.get("label"), self.map.gui("spaces", w["workspace_id"])) for w in workspaces]
-        items += [("tab", t["tab_id"],
-                   "" if t.get("label") == str(t.get("number")) else t.get("label"),
-                   self.map.gui("tabs", t["tab_id"])) for t in tabs]
+        items = [("workspace", w["workspace_id"], w.get("label"), False, self.map.gui("spaces", w["workspace_id"])) for w in workspaces]
+        items += [("tab", t["tab_id"], t.get("label"), is_auto_tab_label(t), self.map.gui("tabs", t["tab_id"])) for t in tabs]
         synced, to_app = {}, {}
-        for kind, tui_id, tui_name, gui_id in items:
+        for kind, tui_id, tui_name, auto, gui_id in items:
             if gui_id not in nodes:
                 continue
             gui_name, key = nodes[gui_id].get("name"), f"{kind} {tui_id}"
-            if tui_name == gui_name or (not tui_name and not gui_name):
-                synced[key] = tui_name
-            elif gui_name and (not tui_name or self.map.d["names"].get(key) == tui_name):
+            if tui_name == gui_name or (not gui_name and (not tui_name or auto)):
+                synced[key] = "" if (not gui_name and auto) else tui_name
+            elif gui_name and (not tui_name or auto or self.map.d["names"].get(key) == tui_name):
                 if herdr(kind, "rename", tui_id, gui_name) is not None:
                     synced[key] = gui_name
             else:
