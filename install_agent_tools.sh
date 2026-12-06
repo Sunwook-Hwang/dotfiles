@@ -197,6 +197,27 @@ install_antigravity_pstack() {
   echo "Start a new Antigravity chat to load the installed skills."
 }
 
+install_awesome_design_md() {
+  local dest="$HOME/.agents/awesome-design-md"
+  local commit
+  commit=$(git ls-remote "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY" HEAD | cut -f1)
+  [[ -n "$commit" ]] || { echo "Could not read the latest commit of $AWESOME_DESIGN_MD_REPOSITORY." >&2; exit 1; }
+  if [[ -d "$dest/design-md" && "$(cat "$skills_state/awesome-design-md" 2>/dev/null)" == "$commit" ]]; then
+    echo "awesome-design-md is already up to date."
+    return 0
+  fi
+  local tmp
+  tmp=$(mktemp -d)
+  git clone --quiet --depth 1 "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY" "$tmp/repo"
+  rm -rf "$tmp/repo/.git"
+  mkdir -p "$HOME/.agents" "$skills_state"
+  rm -rf "$dest"
+  mv "$tmp/repo" "$dest"
+  rm -rf "$tmp"
+  printf '%s\n' "$commit" >"$skills_state/awesome-design-md"
+  echo "Synced awesome-design-md ($commit) -> $dest"
+}
+
 clean_broken_skill_links() {
   local dir
   for dir in "$@"; do
@@ -211,6 +232,7 @@ if "$install_antigravity" && ! "$install_codex" && ! "$install_claude"; then
   clean_broken_skill_links "$HOME/.gemini/config/skills"
   install_gsd --antigravity
   install_antigravity_pstack
+  install_awesome_design_md
   exit 0
 fi
 
@@ -327,5 +349,6 @@ install_gsd "${gsd_runtimes[@]/#/--}"
 if "$install_antigravity"; then
   install_antigravity_pstack
 fi
+install_awesome_design_md
 echo "Agent tools installed."
 echo "Start a new Codex or Claude Code session to load the new tools."

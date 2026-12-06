@@ -15,6 +15,7 @@ from pathlib import Path
 
 API_URL = "https://api.github.com/repos/VoltAgent/awesome-design-md/contents/design-md"
 RAW_URL = "https://raw.githubusercontent.com/VoltAgent/awesome-design-md/main/design-md/{brand}/DESIGN.md"
+LOCAL_DIR = Path.home() / ".agents" / "awesome-design-md" / "design-md"
 
 
 def http_get(url):
@@ -29,22 +30,33 @@ def http_get(url):
 
 
 def list_brands(query=None):
-    items = json.loads(http_get(API_URL))
-    names = sorted(i["name"] for i in items if i.get("type") == "dir")
+    if LOCAL_DIR.is_dir():
+        names = sorted(p.name for p in LOCAL_DIR.iterdir() if p.is_dir() and (p / "DESIGN.md").is_file())
+        source = "local"
+    else:
+        items = json.loads(http_get(API_URL))
+        names = sorted(i["name"] for i in items if i.get("type") == "dir")
+        source = "github"
     if query:
         q = query.lower()
         names = [n for n in names if q in n.lower()]
     for n in names:
         print(n)
-    print(f"({len(names)} brands)", file=sys.stderr)
+    print(f"({len(names)} brands, source={source})", file=sys.stderr)
 
 
 def fetch_brand(brand, output):
     slug = brand.strip().lower()
-    content = http_get(RAW_URL.format(brand=slug))
+    local_file = LOCAL_DIR / slug / "DESIGN.md"
+    if local_file.is_file():
+        content = local_file.read_text(encoding="utf-8")
+        src = str(local_file)
+    else:
+        content = http_get(RAW_URL.format(brand=slug))
+        src = f"VoltAgent/awesome-design-md/{slug}"
     out_path = Path(output)
     out_path.write_text(content, encoding="utf-8")
-    print(f"OK: {out_path} ({len(content.splitlines())} lines from VoltAgent/awesome-design-md/{slug})")
+    print(f"OK: {out_path} ({len(content.splitlines())} lines from {src})")
 
 
 def main():
