@@ -13,14 +13,12 @@ Public skills in `dotfiles` are **installed together in one command (`./install_
    - For custom skills authored directly in this repository (with optional `skills/<skill-name>-tests/`).
    - Managed separately under `skills/` (not in the upstream repo list), and linked into all agents automatically alongside Track A when running `install_agent_tools.sh` (via `link_local_skills`) or `install_dotfiles.sh`.
 
-3. **Private Skills & Personal Data**
-   - Managed in the separate private repository (`../private-skills`) with its own installer.
-   - Never commit private skills, personal info, or generated/sample reports (e.g. `*.xhtml`) into this public repository.
-   - Never bundle `private-skills` (or `private-*`) into `claude-skills-offline.sh`.
-
-4. **Offline Release Bundle (`claude-skills-offline.sh`)**
-   - Whenever public skills, plugins, or `install_agent_tools.sh` skill installations change, rebuild and re-upload `claude-skills-offline.sh` to the latest GitHub release:
+3. **Offline Release Bundle (`claude-skills-offline.sh`)**
+   - Whenever skills, plugins, or `install_agent_tools.sh` installations change, rebuild and re-upload `claude-skills-offline.sh` to the latest GitHub release:
      ```bash
      ./claude_offline_bundle.sh --upload "$(gh release view --json tagName -q .tagName)"
      ```
-   - Confirm in output that private skills are skipped (`Skipping private skill: ...`) and expected public skills are included.
+   - Confirm in output that expected skills and plugins are included.
+
+4. **Repository Hygiene**
+   - Never commit personal info or generated/sample reports (e.g. `*.xhtml`) into this repository.
