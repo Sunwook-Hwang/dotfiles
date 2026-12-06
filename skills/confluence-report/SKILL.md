@@ -18,15 +18,17 @@ Write plain **Confluence Storage Format XHTML** body fragments saved as `.xhtml`
   - Bad: `캐싱 아키텍처를 체계적으로 도입하여 전반적인 응답 성능을 획기적으로 개선하였습니다.`
   - Good: `Redis 캐시 적용으로 P95 응답시간 420ms → 140ms (-66.7%) 단축했습니다.`
 - **Language & tone**: default Korean in polite declarative form (`~했습니다`, `~입니다`, `~합니다`); table cells and metrics may stay as bare nouns/numbers. Empty sections get one line (`없음`).
-- **Plain XHTML only**: use `<h1>`, `<h2>`, `<h3>`, `<p>`, `<ul>`, `<table>`, `<strong>`, `<code>`, and `<ac:structured-macro ac:name="code">` (multi-line code wrapped in `<![CDATA[...]]>`). Omit decorative macros (`toc`, `info`, `note`, `warning`, `status`, `expand`) unless explicitly requested.
+- **Plain XHTML only**: use `<h1>`, `<h2>`, `<h3>`, `<p>`, `<ul>`, `<table>`, `<strong>`, `<code>`, and `<ac:structured-macro ac:name="code">` (multi-line code wrapped in `<![CDATA[...]]>`). Omit decorative macros (`toc`, `info`, `note`, `warning`, `status`, `expand`) unless explicitly requested or already used in a user-provided template.
 - **Strict XML**: body fragment only (no `<!DOCTYPE>`, `<html>`, `<head>`, `<body>`); self-close `<br/>`, `<hr/>`, `<col/>`; escape `&amp;`, `&lt;`, `&gt;`, `&quot;`; never use `&nbsp;` (use `&#160;`); never leak secrets or local paths.
 
 ## Workflow
 
-1. **Select type** (ask only if ambiguous) and open [references/templates.md](./references/templates.md):
-   - **`weekly`**: one `<h2>` per working item with `<h3>` `요약` (bullets), `완료` (bullets), `진행 상황` (`ac:task-list`, or one bullet if none), plus trailing `이슈 / 공유 사항`. For **carry-over** (from prior `.xhtml` or pasted notes), move finished checkpoints to `완료`, keep open ones in `진행 상황`, drop prior-week completed items, and advance dates.
-   - **`experiment`**: `문제 상황·목적` (never use the word `가설`), `실험 조건`, `결과`, `분석`, `결론·후속 조치` (move `결론` right after `문제 상황·목적` when conclusion-first fits or is requested). Verify every Delta `(exp - base) / base * 100`, units, and `N=` sample size.
-   - **`result`**: `개요`, `주요 변경사항`, `검증 결과`, `이슈·후속 조치`.
+1. **Choose the structural skeleton (User template > built-in template)**:
+   - **If the user provides a prior report or template** (`.xhtml`, `.html`, `.md`, pasted Confluence text/markup, or screenshot): treat it as the canonical skeleton — **preserve its headings, section names, table columns, metadata blocks, and macros** instead of forcing `references/templates.md`. Update dates, facts, metrics, and carry-over items in place, and add/adjust subsections flexibly when new facts require them. Still enforce plain facts, polite tone, and strict XML validity.
+   - **If no template is provided**: select the report type (ask only if ambiguous) and open [references/templates.md](./references/templates.md):
+     - **`weekly`**: one `<h2>` per working item with `<h3>` `요약` (bullets), `완료` (bullets), `진행 상황` (`ac:task-list`, or one bullet if none), plus trailing `이슈 / 공유 사항`. For **carry-over**, move finished checkpoints to `완료`, keep open ones in `진행 상황`, drop prior-week completed items, and advance dates.
+     - **`experiment`**: `문제 상황·목적` (never use the word `가설`), `실험 조건`, `결과`, `분석`, `결론·후속 조치` (move `결론` right after `문제 상황·목적` when conclusion-first fits or is requested). Verify every Delta `(exp - base) / base * 100`, units, and `N=` sample size.
+     - **`result`**: `개요`, `주요 변경사항`, `검증 결과`, `이슈·후속 조치`.
 2. **Gather facts & visuals**: inspect commits, logs, CSV/JSON, and view any user-provided screenshots before writing; place `<ac:image ac:width="720" ac:alt="설명"><ri:attachment ri:filename="basename.png"/></ac:image>` (basename only, never local `<img src="...">`) under the section it supports.
 3. **Tables & Charts (only when bullets cannot carry the comparison/trend)**:
    - Use Confluence's built-in **Chart macro** (`bar` or `line`, muted template colors) wrapping the data table. Never generate matplotlib/PNG/SVG fallback chart images — even if the macro does not render locally, the table inside still shows the data.
