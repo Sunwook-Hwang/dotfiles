@@ -2,13 +2,16 @@
 
 ## Agent Skills & Tools Management
 
-1. **External / Upstream-Hosted Skills & Plugins** (anything with an upstream source repo, e.g. `pstack`, `VoltAgent/awesome-design-md`, `superpowers`, `compound-engineering`, `code-simplifier`, `gsd-core`)
-   - Do **not** add wrappers or copies under `skills/`.
-   - Register the upstream repository in `source/agent_tools.sh` and install/sync directly in `install_agent_tools.sh` (download from upstream and link into `~/.agents/skills`, `~/.claude/skills`, `~/.gemini/config/skills`).
+Public skills in `dotfiles` are **installed together in one command (`./install_agent_tools.sh`)**, but **managed in two strictly separated tracks**:
 
-2. **Public Custom Skills** (authored in this repo)
-   - Place under `skills/<skill-name>/` (with optional `skills/<skill-name>-tests/`).
-   - Installed automatically alongside external tools when running `install_agent_tools.sh` (via `link_local_skills`), as well as `install_dotfiles.sh`.
+1. **Track A — Upstream Public Repo List (`source/agent_tools.sh` + `install_agent_tools.sh`)**
+   - For any skill/plugin with an upstream public repository (e.g. `pstack`, `VoltAgent/awesome-design-md`, `superpowers`, `compound-engineering`, `code-simplifier`, `gsd-core`).
+   - Managed **only** as a source list in `source/agent_tools.sh` and downloaded/installed into each agent (`~/.agents/skills`, `~/.claude/skills`, `~/.gemini/config/skills`) by `install_agent_tools.sh`.
+   - Do **not** copy, mirror, or add wrappers for these under `skills/`.
+
+2. **Track B — Self-Authored Public Skills (`skills/<skill-name>/`)**
+   - For custom skills authored directly in this repository (with optional `skills/<skill-name>-tests/`).
+   - Managed separately under `skills/` (not in the upstream repo list), and linked into all agents automatically alongside Track A when running `install_agent_tools.sh` (via `link_local_skills`) or `install_dotfiles.sh`.
 
 3. **Private Skills & Personal Data**
    - Managed in the separate private repository (`../private-skills`) with its own installer.
