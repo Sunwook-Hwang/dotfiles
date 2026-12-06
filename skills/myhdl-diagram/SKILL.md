@@ -42,7 +42,7 @@ Static AST extraction without executing Python. Not handled: `**kwargs` / `*args
 
 ## Check
 
-`python3 <skill_dir>/../myhdl-diagram-tests/run_tests.py` parses the example designs and compares port counts, instances, bindings, widths, and pins in the HTML with `expected.json`.
+`python3 <skill_dir>/../../test/skills/myhdl-diagram/run_tests.py` parses the example designs and compares port counts, instances, bindings, widths, and pins in the HTML with `expected.json`.
 
 
 ## Readability First (가독성 최우선)

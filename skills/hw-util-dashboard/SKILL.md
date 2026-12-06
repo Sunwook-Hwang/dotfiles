@@ -54,4 +54,4 @@ Overlay workload utilization metrics (per-module `%`, stall `%`, per-port/net `%
 
 ## Check
 
-`python3 <skill_dir>/../hw-util-dashboard-tests/run_tests.py` verifies JSON and CSV inputs against `soc_top`, checks pin counts and bottleneck counts, and verifies typo warnings.
+`python3 <skill_dir>/../../test/skills/hw-util-dashboard/run_tests.py` verifies JSON and CSV inputs against `soc_top`, checks pin counts and bottleneck counts, and verifies typo warnings.

@@ -42,7 +42,7 @@ This is regex extraction, not a C++ parser. Not handled: templated modules, `sc_
 
 ## Check
 
-`python3 <skill_dir>/../systemc-diagram-tests/run_tests.py` parses the example designs and compares port counts, instances, bindings, and pins in the HTML with `expected.json`.
+`python3 <skill_dir>/../../test/skills/systemc-diagram/run_tests.py` parses the example designs and compares port counts, instances, bindings, and pins in the HTML with `expected.json`.
 
 
 ## Readability First (가독성 최우선)

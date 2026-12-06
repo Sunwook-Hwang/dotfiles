@@ -10,7 +10,7 @@ Public skills in `dotfiles` are **installed together in one command (`./install_
    - Do **not** copy, mirror, or add wrappers for these under `skills/`.
 
 2. **Track B — Self-Authored Public Skills (`skills/<skill-name>/`)**
-   - For custom skills authored directly in this repository (with optional `skills/<skill-name>-tests/`).
+   - For custom skills authored directly in this repository (keep any test suites under `test/skills/<skill-name>/`, not inside `skills/`).
    - Managed separately under `skills/` (not in the upstream repo list), and linked into all agents automatically alongside Track A when running `install_agent_tools.sh` (via `link_local_skills`) or `install_dotfiles.sh`.
 
 3. **Offline Release Bundle (`claude-skills-offline.sh`)**

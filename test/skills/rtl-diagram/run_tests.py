@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Check the systemc-diagram parser and renderer against the example designs.
-
-Run: python3 run_tests.py
-expected.json holds port counts written by hand from the example sources, so a parser
-that drops or invents a port fails here.
-"""
+"""Check the rtl-diagram parser and renderer against the example designs."""
 
 import json
 import re
@@ -13,9 +8,10 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "systemc-diagram" / "scripts"))
+REPO_ROOT = HERE.parents[2]
+sys.path.insert(0, str(REPO_ROOT / "skills" / "rtl-diagram" / "scripts"))
 
-from parse_systemc import count_ports, parse_sources  # noqa: E402
+from parse_rtl import count_ports, parse_sources  # noqa: E402
 from render_html import render, render_drawio  # noqa: E402
 
 failures = []

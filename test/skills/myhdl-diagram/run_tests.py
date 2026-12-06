@@ -13,7 +13,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "myhdl-diagram" / "scripts"))
+REPO_ROOT = HERE.parents[2]
+sys.path.insert(0, str(REPO_ROOT / "skills" / "myhdl-diagram" / "scripts"))
 
 from parse_myhdl import count_ports, parse_sources  # noqa: E402
 from render_html import render, render_drawio  # noqa: E402

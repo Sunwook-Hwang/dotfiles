@@ -27,7 +27,7 @@ Generate a deterministic, Visio-style hardware block diagram in one standalone H
 | Export SVG / 2x PNG / editable draw.io | `python3 "<skill_dir>/scripts/render_html.py" <path> -o diagram.html --svg diagram.svg --png diagram.png --drawio diagram.drawio [--aspect 1:1|16:9|4:3] [--theme light|dark]` |
 | Render specific submodule | `python3 "<skill_dir>/scripts/render_html.py" <path> --top <Module> -o sub.html` |
 | Dump parsed JSON model | `python3 "<skill_dir>/scripts/parse_rtl.py" <path> -o model.json` |
-| Run bundled test suite | `python3 "<skill_dir>/../rtl-diagram-tests/run_tests.py"` |
+| Run bundled test suite | `python3 "<skill_dir>/../../test/skills/rtl-diagram/run_tests.py"` |
 
 ## Workflow
 

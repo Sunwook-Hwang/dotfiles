@@ -6,8 +6,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "rtl-diagram" / "scripts"))
-sys.path.insert(0, str(HERE.parent / "hw-util-dashboard" / "scripts"))
+REPO_ROOT = HERE.parents[2]
+sys.path.insert(0, str(REPO_ROOT / "skills" / "rtl-diagram" / "scripts"))
+sys.path.insert(0, str(REPO_ROOT / "skills" / "hw-util-dashboard" / "scripts"))
 
 from parse_rtl import parse_sources  # noqa: E402
 from render_dashboard import load_util, render_dashboard, validate_util_targets  # noqa: E402
@@ -20,7 +21,7 @@ def check(label, actual, expected):
         failures.append(f"{label}: expected {expected!r}, got {actual!r}")
 
 
-model = parse_sources([HERE.parent / "rtl-diagram-tests" / "examples" / "soc_top"])
+model = parse_sources([HERE.parent / "rtl-diagram" / "examples" / "soc_top"])
 for fname in ("soc_top_util.json", "soc_top_util.csv"):
     util = load_util(HERE / "examples" / fname)
     warns = validate_util_targets("Top", model, util)
