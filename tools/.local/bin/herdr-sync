@@ -313,6 +313,14 @@ def doc_locations(doc):
     }
 
 
+def attached_target(got):
+    """If this terminal's foreground is `hc attach <addr>`, return <addr>."""
+    argv = (got.get("foreground") or {}).get("argv") or []
+    if len(argv) >= 3 and os.path.basename(argv[0]) == "hc" and argv[1] == "attach":
+        return argv[2]
+    return None
+
+
 class Watch:
     def __init__(self):
         self.map = Map()
@@ -384,7 +392,10 @@ class Watch:
             del self.where[address]
         for pane in set(self.reported) - seen_panes:
             del self.reported[pane]
+        attached_via_hc = {target for got in linked.values() if (target := attached_target(got))}
         for address, got in unlinked.items():
+            if address in attached_via_hc:
+                continue
             if time.time() - self.pending.get(address, 0) > PENDING_S:
                 # One at a time: the next tick sees the new pane and places its neighbours beside it.
                 self.open_pane(address, got, doc_loc.get(address), panes, nodes, live_ws, live_tabs)
@@ -481,13 +492,14 @@ class Watch:
                 moved = herdr("pane", "move", pane["pane_id"], *args, "--no-focus")
             else:
                 target_ws = self.map.tui("spaces", space, live_ws)
-                label = nodes.get(app_tab, {}).get("name") or "1"
+                label = nodes.get(app_tab, {}).get("name") or ""
                 if target_ws:
                     moved = herdr("pane", "move", pane["pane_id"], "--new-tab", "--workspace", target_ws,
-                                  "--label", label, "--no-focus")
+                                  *(["--label", label] if label else []), "--no-focus")
                 else:
                     moved = herdr("pane", "move", pane["pane_id"], "--new-workspace",
-                                  "--label", nodes.get(space, {}).get("name") or "app", "--tab-label", label, "--no-focus")
+                                  "--label", nodes.get(space, {}).get("name") or "app",
+                                  *(["--tab-label", label] if label else []), "--no-focus")
             new = ((moved or {}).get("move_result") or {}).get("pane")
             if new:
                 self.map.link("spaces", new["workspace_id"], space)
@@ -516,8 +528,9 @@ class Watch:
             r = herdr("pane", "split", anchor[0], "--direction", "right", "--cwd", cwd, *env, "--no-focus")
             new = (r or {}).get("pane")
         elif ws:
-            r = herdr("tab", "create", "--workspace", ws, "--cwd", cwd, "--label", nodes.get(app_tab, {}).get("name") or "1",
-                      *env, "--no-focus")
+            label = nodes.get(app_tab, {}).get("name") or ""
+            r = herdr("tab", "create", "--workspace", ws, "--cwd", cwd,
+                      *(["--label", label] if label else []), *env, "--no-focus")
             new = (r or {}).get("root_pane")
         else:
             r = herdr("workspace", "create", "--cwd", cwd, "--label", nodes.get(space, {}).get("name") or os.path.basename(cwd),
@@ -553,7 +566,10 @@ class Watch:
                         emptied.add(t["id"])
         shown = {a for s in spaces for t in s.get("tabs", []) for a in app_blocks(t["root"], {})}
         ws_name = {self.map.gui("spaces", w["workspace_id"]): w.get("label") for w in workspaces}
-        tab_name = {self.map.gui("tabs", t["tab_id"]): t.get("label") for t in tabs}
+        tab_name = {
+            self.map.gui("tabs", t["tab_id"]): "" if t.get("label") == str(t.get("number")) else (t.get("label") or "")
+            for t in tabs
+        }
         for address in sorted(want):
             if address in shown:
                 continue
@@ -566,7 +582,7 @@ class Watch:
                 spaces.append(space)
             tab = next((t for t in space["tabs"] if t["id"] == tab_id), None)
             if tab is None:
-                tab = {"id": tab_id, "name": tab_name.get(tab_id) or "1", "root": {"children": [], "id": tab_id, "type": "row"}}
+                tab = {"id": tab_id, "name": tab_name.get(tab_id) or "", "root": {"children": [], "id": tab_id, "type": "row"}}
                 space["tabs"].append(tab)
             block = blocks.get(address) or {"content": {"terminal": address}, "id": "p" + uuid.uuid4().hex, "type": "block"}
             block = {k: v for k, v in block.items() if k != "size"}
@@ -590,7 +606,9 @@ class Watch:
     def names(self, doc, nodes, workspaces, tabs):
         """Each name follows the side that changed it since the last sync; the TUI wins a tie."""
         items = [("workspace", w["workspace_id"], w.get("label"), self.map.gui("spaces", w["workspace_id"])) for w in workspaces]
-        items += [("tab", t["tab_id"], t.get("label"), self.map.gui("tabs", t["tab_id"])) for t in tabs]
+        items += [("tab", t["tab_id"],
+                   "" if t.get("label") == str(t.get("number")) else t.get("label"),
+                   self.map.gui("tabs", t["tab_id"])) for t in tabs]
         synced, to_app = {}, {}
         for kind, tui_id, tui_name, gui_id in items:
             if gui_id not in nodes:
