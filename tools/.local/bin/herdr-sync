@@ -303,6 +303,16 @@ def app_names(doc):
     return {n["id"]: n for s in spaces for n in [s, *s.get("tabs", [])]}
 
 
+def doc_locations(doc):
+    """Where each terminal sits in the app document: {address: (space_id, tab_id)}."""
+    return {
+        a: (s["id"], t["id"])
+        for s in doc["value"].get("spaces", [])
+        for t in s.get("tabs", [])
+        for a in app_blocks(t["root"], {})
+    }
+
+
 class Watch:
     def __init__(self):
         self.map = Map()
@@ -334,6 +344,7 @@ class Watch:
         live_tabs = {t["tab_id"] for t in tabs}
         self.map.prune(live_ws, live_tabs)
         nodes = app_names(doc)
+        doc_loc = doc_locations(doc)
         by_term = {p["terminal_id"]: p for p in panes}
 
         linked, unlinked = {}, {}
@@ -344,7 +355,7 @@ class Watch:
                 continue
             if "tui.term" in labels:
                 linked[t["address"]] = got
-            elif "herdr.space" in labels and "herdr.tab" in labels:
+            elif t["address"] in doc_loc or ("herdr.space" in labels and "herdr.tab" in labels):
                 unlinked[t["address"]] = got
 
         # Some panes gone while others stay: the user closed them, so their terminals end too.
@@ -366,7 +377,7 @@ class Watch:
             self.missing.pop(address, None)
             self.pending.pop(address, None)
             seen_panes.add(pane["pane_id"])
-            self.place(address, got["labels"], pane, panes, nodes, live_ws, live_tabs)
+            self.place(address, got["labels"], doc_loc.get(address), pane, panes, nodes, live_ws, live_tabs)
             if "tui.mirror" not in got["labels"]:  # the TUI sees a mirrored agent itself
                 self.report(pane["pane_id"], got.get("status") or {})
         for address in set(self.where) - set(linked):
@@ -376,7 +387,7 @@ class Watch:
         for address, got in unlinked.items():
             if time.time() - self.pending.get(address, 0) > PENDING_S:
                 # One at a time: the next tick sees the new pane and places its neighbours beside it.
-                self.open_pane(address, got, panes, nodes, live_ws, live_tabs)
+                self.open_pane(address, got, doc_loc.get(address), panes, nodes, live_ws, live_tabs)
                 break
         self.mirror(panes, linked)
         if not self.arrange(doc, linked, workspaces, tabs):
@@ -442,22 +453,25 @@ class Watch:
         os.makedirs(STATE_DIR, exist_ok=True)
         json.dump(sorted(followed), open(MACHINES, "w"))
 
-    def place(self, address, labels, pane, panes, nodes, live_ws, live_tabs):
+    def place(self, address, labels, loc, pane, panes, nodes, live_ws, live_tabs):
         """Keep a terminal's app space/tab and its TUI pane's workspace/tab in step."""
         ws, tab = pane["workspace_id"], pane["tab_id"]
-        space, app_tab = labels["herdr.space"], labels["herdr.tab"]
+        space, app_tab = loc or (labels.get("herdr.space"), labels.get("herdr.tab"))
         last = self.where.get(address)
         if last is None:
             # First sight: what each side shows now belongs together, unless already mapped.
-            if ws not in self.map.d["spaces"] and not self.map.tui("spaces", space, live_ws):
+            if space and ws not in self.map.d["spaces"] and not self.map.tui("spaces", space, live_ws):
                 self.map.link("spaces", ws, space)
-            if tab not in self.map.d["tabs"] and not self.map.tui("tabs", app_tab, live_tabs):
+            if app_tab and tab not in self.map.d["tabs"] and not self.map.tui("tabs", app_tab, live_tabs):
                 self.map.link("tabs", tab, app_tab)
         want = (self.map.gui("spaces", ws), self.map.gui("tabs", tab))
         if (space, app_tab) == want:
             self.where[address] = (ws, tab, space, app_tab)
+            if (labels.get("herdr.space"), labels.get("herdr.tab")) != want:
+                run(HC, "label", address, f"herdr.space={want[0]}", f"herdr.tab={want[1]}")
+                labels["herdr.space"], labels["herdr.tab"] = want
             return
-        if last and (ws, tab) == last[:2]:
+        if last and (ws, tab) == last[:2] and space and app_tab:
             # Moved in the app: move the TUI pane to match, and take the app's layout.
             target_tab = self.map.tui("tabs", app_tab, live_tabs)
             if target_tab:
@@ -479,15 +493,18 @@ class Watch:
                 self.map.link("spaces", new["workspace_id"], space)
                 self.map.link("tabs", new["tab_id"], app_tab)
                 self.where[address] = (new["workspace_id"], new["tab_id"], space, app_tab)
+                if (labels.get("herdr.space"), labels.get("herdr.tab")) != (space, app_tab):
+                    run(HC, "label", address, f"herdr.space={space}", f"herdr.tab={app_tab}")
+            labels["herdr.space"], labels["herdr.tab"] = space, app_tab
             return
         # Moved in the TUI (or new): move the app terminal to match.
         if run(HC, "label", address, f"herdr.space={want[0]}", f"herdr.tab={want[1]}") is not None:
             self.where[address] = (ws, tab) + want
             labels["herdr.space"], labels["herdr.tab"] = want  # arrange() moves its block
 
-    def open_pane(self, address, got, panes, nodes, live_ws, live_tabs):
+    def open_pane(self, address, got, loc, panes, nodes, live_ws, live_tabs):
         """Give a terminal opened in the app a TUI pane in the matching place."""
-        space, app_tab = got["labels"]["herdr.space"], got["labels"]["herdr.tab"]
+        space, app_tab = loc or (got["labels"]["herdr.space"], got["labels"]["herdr.tab"])
         cwd = got.get("cwd") or HOME
         env = ["--env", f"{ATTACH_ENV}={address}"]
         tab = self.map.tui("tabs", app_tab, live_tabs)
@@ -519,7 +536,11 @@ class Watch:
         when they change later, and no app may be open on this machine. A space or tab
         this empties is closed, as closing its last pane would. False if the write lost a race."""
         spaces = doc["value"].setdefault("spaces", [])
-        want = {a: (g["labels"]["herdr.space"], g["labels"]["herdr.tab"]) for a, g in linked.items()}
+        want = {
+            a: (g["labels"]["herdr.space"], g["labels"]["herdr.tab"])
+            for a, g in linked.items()
+            if "herdr.space" in g["labels"] and "herdr.tab" in g["labels"]
+        }
         before = json.dumps(spaces, sort_keys=True)
         blocks, emptied = {}, set()
         for s in spaces:
