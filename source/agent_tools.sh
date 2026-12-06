@@ -9,6 +9,7 @@
 AGENT_SKILLS=(
   "herdr all https://github.com/herdrdev/herdr/tree/master/skills/herdr herdr"
   "archify all https://github.com/tt-a1i/archify/tree/main/archify"
+  "graphify all https://github.com/Graphify-Labs/graphify/tree/v8/skills/graphify graphify"
   "skill-creator all https://github.com/anthropics/skills/tree/main/skills *"
   "grill-me all https://github.com/mattpocock/skills/tree/main/skills/productivity grill-me grilling"
   "using-superpowers antigravity https://github.com/obra/superpowers/tree/main/skills *"
