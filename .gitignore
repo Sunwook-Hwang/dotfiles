@@ -11,6 +11,7 @@ ignore
 
 
 /tests/
+/.source/
 
 # Native peerpad credentials and their atomic-write temporary files
 .*.flash-share

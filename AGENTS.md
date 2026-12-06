@@ -4,9 +4,9 @@
 
 Public skills in `dotfiles` are **installed together in one command (`./install_agent_tools.sh`)**, but **managed in two strictly separated tracks**:
 
-1. **Track A — Upstream Public Repo List (`source/agent_tools.sh` + `install_agent_tools.sh`)**
+1. **Track A — Upstream Public Repo List (`source/agent_tools.sh` + `install_agent_tools.sh` → `.source/`)**
    - For any skill/plugin with an upstream public repository (e.g. `pstack`, `VoltAgent/awesome-design-md`, `superpowers`, `compound-engineering`, `code-simplifier`, `gsd-core`).
-   - Managed **only** as a source list in `source/agent_tools.sh` and downloaded/installed into each agent (`~/.agents/skills`, `~/.claude/skills`, `~/.gemini/config/skills`) by `install_agent_tools.sh`.
+   - Managed **only** as a source list in `source/agent_tools.sh`; external skill repos are downloaded/updated under `.source/` (gitignored) and symlinked from `.source/` into each agent (`~/.agents/skills`, `~/.claude/skills`, `~/.gemini/config/skills`) by `install_agent_tools.sh`.
    - Do **not** copy, mirror, or add wrappers for these under `skills/`.
 
 2. **Track B — Self-Authored Public Skills (`skills/<skill-name>/`)**

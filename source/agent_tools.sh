@@ -1,8 +1,8 @@
 # Public sources for agent tools and skills.
-SKILLS_VERSION=1.9.0
 # Skills to install: "<marker skill> <agents> <source> [skill...]".
 # <agents> is "all" or a comma list of codex, claude-code and antigravity; agents left out
-# get the same tools as a plugin. The marker skill's folder shows the entry is installed.
+# get the same tools as a plugin. External skill sources are downloaded/updated under
+# dotfiles/.source/ (gitignored) and symlinked from there into each runtime.
 # Without [skill...] every skill in the source is installed. A source that is a Claude
 # agent file (/blob/...md) is turned into a skill of the same name at install time.
 # Sources follow their upstream branch; reruns update only what changed.

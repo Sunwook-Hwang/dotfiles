@@ -96,10 +96,43 @@ for executable in node npm npx git; do
   command -v "$executable" >/dev/null 2>&1 || { echo "Required command not found: $executable" >&2; exit 1; }
 done
 
+SOURCE_DIR="$CURDIR/.source"
 skills_state="${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles-agent-tools/skills"
 
-# Succeeds when some of the given agents lack the skill or have an older upstream
-# commit, and lists them in outdated_agents. Usage: skills_outdated SKILL SOURCE AGENT...
+agent_skill_dir() {
+  case "$1" in
+  codex) printf '%s\n' "$HOME/.agents/skills" ;;
+  claude-code) printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" ;;
+  antigravity) printf '%s\n' "$HOME/.gemini/config/skills" ;;
+  esac
+}
+
+skill_matches_selectors() {
+  local name="$1"
+  shift
+  if [[ "$#" -eq 0 ]]; then
+    return 0
+  fi
+  local sel
+  for sel in "$@"; do
+    [[ "$sel" == "*" || "$sel" == "$name" ]] && return 0
+  done
+  return 1
+}
+
+link_source_skill() {
+  local src_path="$1" name="$2" agent="$3"
+  local root link
+  root="$(agent_skill_dir "$agent")"
+  mkdir -p "$root"
+  link="$root/$name"
+  [[ -L "$link" && "$(readlink "$link")" == "$src_path" ]] && return 0
+  rm -rf "$link"
+  ln -s "$src_path" "$link"
+}
+
+# Succeeds when some of the given agents lack the skill link into .source/ or have an older
+# upstream commit, and lists them in outdated_agents. Usage: skills_outdated SKILL SOURCE AGENT...
 skills_outdated() {
   local name=$1 source=$2 agent dir
   shift 2
@@ -110,12 +143,10 @@ skills_outdated() {
   [[ -n "$skills_commit" ]] || { echo "Could not read the latest commit of $repository." >&2; exit 1; }
   outdated_agents=()
   for agent in "$@"; do
-    case "$agent" in
-    codex) dir="$HOME/.agents/skills" ;;
-    claude-code) dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" ;;
-    antigravity) dir="$HOME/.gemini/config/skills" ;;
-    esac
-    if [[ -d "$dir/$name" && "$(cat "$skills_state/$agent/$name" 2>/dev/null)" == "$skills_commit" ]]; then continue; fi
+    dir="$(agent_skill_dir "$agent")"
+    if [[ -L "$dir/$name" && "$(readlink "$dir/$name")" == "$SOURCE_DIR"/* && "$(cat "$skills_state/$agent/$name" 2>/dev/null)" == "$skills_commit" ]]; then
+      continue
+    fi
     outdated_agents+=("$agent")
   done
   if [[ "${#outdated_agents[@]}" -eq 0 ]]; then
@@ -133,43 +164,73 @@ skills_synced() {
   done
 }
 
-# Installs the AGENT_SKILLS entries that one of the given agents lacks or has from an
-# older upstream commit. Usage: install_skills AGENT...
+# Syncs AGENT_SKILLS entries into dotfiles/.source/<marker> and links them into each runtime.
+# Usage: install_skills AGENT...
 install_skills() {
-  local entry marker targets source rest agent skill src tmp
-  local -a selectors wanted args shared copied
+  mkdir -p "$SOURCE_DIR"
+  local entry marker targets source rest agent kind repo_url branch subpath repo_dir src_root skill_dir sname blob_dir
+  local -a selectors wanted
   for entry in "${AGENT_SKILLS[@]}"; do
     read -r marker targets source rest <<<"$entry"
-    read -ra selectors <<<"$rest"
+    selectors=()
+    if [[ -n "$rest" ]]; then
+      read -ra selectors <<<"$rest"
+    fi
     wanted=()
     for agent in "$@"; do
-      [[ "$targets" == all || ",$targets," == *",$agent,"* ]] && wanted+=("$agent")
+      if [[ "$targets" == all || ",$targets," == *",$agent,"* ]]; then
+        wanted+=("$agent")
+      fi
     done
     [[ "${#wanted[@]}" -gt 0 ]] || continue
     skills_outdated "$marker" "$source" "${wanted[@]}" || continue
-    src=$source tmp=""
-    if [[ "$source" == */blob/*.md ]]; then
+
+    kind=tree
+    [[ "$source" != */blob/* ]] || kind=blob
+    repo_url="${source%%/$kind/*}.git"
+    branch="${source#*/$kind/}"
+    subpath=""
+    if [[ "$branch" == */* ]]; then
+      subpath="${branch#*/}"
+      branch="${branch%%/*}"
+    fi
+
+    repo_dir="$SOURCE_DIR/$marker"
+    if [[ -d "$repo_dir/.git" ]]; then
+      git -C "$repo_dir" fetch --depth 1 --quiet origin "$branch"
+      git -C "$repo_dir" reset --hard --quiet FETCH_HEAD
+    else
+      rm -rf "$repo_dir"
+      git clone --depth 1 --branch "$branch" --quiet "$repo_url" "$repo_dir"
+    fi
+
+    src_root="$repo_dir${subpath:+/$subpath}"
+    if [[ "$kind" == blob && -f "$src_root" ]]; then
       # A Claude agent file becomes a skill: same name, description and body, minus its model.
-      tmp=$(mktemp -d)
-      mkdir "$tmp/$marker"
-      curl -fsSL "$(sed -E 's#^https://github.com/([^/]+/[^/]+)/blob/#https://raw.githubusercontent.com/\1/#' <<<"$source")" |
-        awk '/^---$/ { fences++ } !(fences == 1 && /^model:/)' >"$tmp/$marker/SKILL.md"
-      src="$tmp/$marker"
+      blob_dir="$SOURCE_DIR/.generated/$marker"
+      rm -rf "$blob_dir"
+      mkdir -p "$blob_dir"
+      awk '/^---$/ { fences++ } !(fences == 1 && /^model:/)' "$src_root" >"$blob_dir/SKILL.md"
+      for agent in "${outdated_agents[@]}"; do
+        link_source_skill "$blob_dir" "$marker" "$agent"
+      done
+    elif [[ -f "$src_root/SKILL.md" ]]; then
+      if skill_matches_selectors "$marker" "${selectors[@]+"${selectors[@]}"}"; then
+        for agent in "${outdated_agents[@]}"; do
+          link_source_skill "$src_root" "$marker" "$agent"
+        done
+      fi
+    else
+      for skill_dir in "$src_root"/* "$src_root/skills"/* "$src_root/.claude/skills"/*; do
+        [[ -d "$skill_dir" && -f "$skill_dir/SKILL.md" ]] || continue
+        sname="${skill_dir##*/}"
+        skill_matches_selectors "$sname" "${selectors[@]+"${selectors[@]}"}" || continue
+        for agent in "${outdated_agents[@]}"; do
+          link_source_skill "$skill_dir" "$sname" "$agent"
+        done
+      done
     fi
-    args=()
-    for skill in ${selectors[@]+"${selectors[@]}"}; do args+=(--skill "$skill"); done
-    shared=() copied=()
-    for agent in "${outdated_agents[@]}"; do
-      if [[ "$agent" == antigravity ]]; then copied+=(antigravity); else shared+=("$agent"); fi
-    done
-    # Antigravity reads ~/.gemini/config/skills, outside the shared ~/.agents store, so it gets copies.
-    if [[ "${#shared[@]}" -gt 0 ]]; then
-      DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$src" ${args[@]+"${args[@]}"} --global --agent "${shared[@]}" --yes
-    fi
-    if [[ "${#copied[@]}" -gt 0 ]]; then
-      DISABLE_TELEMETRY=1 npx --yes "skills@$SKILLS_VERSION" add "$src" ${args[@]+"${args[@]}"} --global --agent antigravity --copy --yes
-    fi
-    [[ -z "$tmp" ]] || rm -rf "$tmp"
+    echo "Synced $marker ($skills_commit) -> $repo_dir"
     skills_synced "$marker"
   done
 }
@@ -198,18 +259,22 @@ install_antigravity_pstack() {
 }
 
 install_awesome_design_md() {
-  local dest="$HOME/.agents/awesome-design-md"
+  local dest="$SOURCE_DIR/awesome-design-md"
   local commit
   commit=$(git ls-remote "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY" HEAD | cut -f1)
   [[ -n "$commit" ]] || { echo "Could not read the latest commit of $AWESOME_DESIGN_MD_REPOSITORY." >&2; exit 1; }
+  mkdir -p "$SOURCE_DIR" "$skills_state"
   if [[ -d "$dest/design-md" && -f "$dest/SKILL.md" && "$(cat "$skills_state/awesome-design-md" 2>/dev/null)" == "$commit" ]]; then
     echo "awesome-design-md is already up to date."
   else
-    local tmp
-    tmp=$(mktemp -d)
-    git clone --quiet --depth 1 "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY" "$tmp/repo"
-    rm -rf "$tmp/repo/.git"
-    cat >"$tmp/repo/SKILL.md" <<'EOF'
+    if [[ -d "$dest/.git" ]]; then
+      git -C "$dest" fetch --depth 1 --quiet origin
+      git -C "$dest" reset --hard --quiet FETCH_HEAD
+    else
+      rm -rf "$dest"
+      git clone --quiet --depth 1 "https://github.com/$AWESOME_DESIGN_MD_REPOSITORY.git" "$dest"
+    fi
+    cat >"$dest/SKILL.md" <<'EOF'
 ---
 name: awesome-design-md
 description: >-
@@ -226,21 +291,19 @@ Local curated brand `DESIGN.md` templates live in `design-md/<brand>/DESIGN.md` 
 2. Copy the chosen brand's `<skill_dir>/design-md/<brand>/DESIGN.md` into the project root as `./DESIGN.md` (or read it directly).
 3. Follow its exact color tokens, typography, spacing, and component rules when building or styling UI.
 EOF
-    mkdir -p "$HOME/.agents" "$skills_state"
-    rm -rf "$dest"
-    mv "$tmp/repo" "$dest"
-    rm -rf "$tmp"
+    if [[ -d "$dest/.git/info" ]] && ! grep -qxF "SKILL.md" "$dest/.git/info/exclude" 2>/dev/null; then
+      printf '\nSKILL.md\n' >>"$dest/.git/info/exclude"
+    fi
     printf '%s\n' "$commit" >"$skills_state/awesome-design-md"
     echo "Synced awesome-design-md ($commit) -> $dest"
   fi
-  local root link
-  for root in "$HOME/.agents/skills" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.gemini/config/skills"; do
-    mkdir -p "$root"
-    link="$root/awesome-design-md"
-    [[ -L "$link" && "$(readlink "$link")" == "$dest" ]] && continue
-    rm -rf "$link"
-    ln -s "$dest" "$link"
+  local agent
+  for agent in codex claude-code antigravity; do
+    link_source_skill "$dest" "awesome-design-md" "$agent"
   done
+  if [[ -d "$HOME/.agents/awesome-design-md" ]]; then
+    rm -rf "$HOME/.agents/awesome-design-md"
+  fi
 }
 
 clean_broken_skill_links() {

@@ -58,6 +58,7 @@ for skill in "$CLAUDE_DIR/skills"/*; do
   fi
   if [[ -e "$skill" ]]; then
     cp -RL "$skill" "$root/skills/"
+    rm -rf "$root/skills/$sname/.git"
   else
     echo "Skipping broken skill link: $skill" >&2
   fi
