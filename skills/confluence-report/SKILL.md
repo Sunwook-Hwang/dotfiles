@@ -50,6 +50,7 @@ The report exists to hand teammates facts: what was done, what the numbers are, 
    - Keep the same working-item sections. Move finished checkpoints into `완료`, keep unfinished ones in `진행 상황`, add new items under the matching section, drop items completed in earlier weeks, and advance the date range.
 3. **Gather real facts & inspect visuals**:
    - Inspect relevant commits, logs, CSV/JSON data, or files before writing. Never fabricate metrics or dates; mark missing values `[TBD]`.
+   - When the source is git history (the user shows a repo or asks to summarize commits), use `what-did-i-get-done` for each repo and period if it is installed. It lists the user's own commits without merges or cosmetic changes, and does not guess intent. Then fill in what it leaves out by reading tags, benchmark files, and commit bodies directly. Skip it when the user gives notes or items directly.
    - For user-provided screenshots or graphs, view each image first and place it directly under the section it supports (`결과`, `주요 변경사항`, `분석`, `이슈`).
 4. **Experiment number sanity check** (mandatory for `experiment` reports):
    - Verify every Delta (`(experiment - baseline) / baseline * 100`) matches the table values.
