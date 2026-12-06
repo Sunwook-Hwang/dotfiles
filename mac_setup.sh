@@ -56,12 +56,7 @@ function update_setup {
   setup_claude_cli update
   herdr_app_setup
   run_dotfiles_script install_dotfiles.sh
-  source "$CURDIR/source/agent_tools.sh"
-  install_gsd --claude --codex
-  if PATH="$HOME/.local/bin:$HOME/.gemini/bin:$PATH" command -v agy >/dev/null 2>&1 ||
-    [[ -d "$HOME/.gemini/antigravity" || -d "$HOME/.gemini/config" ]]; then
-    bash "$CURDIR/install_agent_tools.sh" --antigravity
-  fi
+  bash "$CURDIR/install_agent_tools.sh"
 }
 
 # Install the casks that are missing and upgrade the ones already installed. One cask failing

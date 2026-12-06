@@ -23,7 +23,9 @@ current project. Before checking dependencies or installing tools, each run copi
 the selected agents’ existing settings to a private directory under
 `~/.backup_dotfiles/<timestamp>.<unique suffix>/agent-tools/`. Codex backups
 include `config.toml` and `config.local.toml`. Claude Code backups include
-`settings.json` and `settings.local.json`. The installer checks each copy against
+`settings.json` and `settings.local.json`. Antigravity backups include the
+active runtime `settings.json`, `~/.gemini/antigravity-cli/settings.json`, and
+`~/.gemini/config/config.json`. The installer checks each copy against
 the original and prints its path. Backups survive failed installs and repeat runs.
 
 The agent installer also installs the Karpathy rules as global instructions for each
@@ -70,8 +72,9 @@ description optimization step requires the Claude CLI.
 The old `gsd-build/get-shit-done` repository redirects to GSD Core, and
 `get-shit-done-cc` is deprecated. The installer uses the maintained successor.
 GSD installs runtime-specific files; copying its skill folders alone is not enough.
-Both `./mac_setup.sh base` and `./mac_setup.sh update` install npm's current
-`latest` GSD release for Claude Code and Codex in a single installer run.
+Both `./mac_setup.sh base` and `./mac_setup.sh update` run
+`install_agent_tools.sh` to keep Codex, Claude Code, and (when present)
+Antigravity skills, plugins, and GSD Core in sync.
 Explicit `--claude` and `--codex` agent-tool installs update only the selected runtimes.
 
 The skills to install are one list, `AGENT_SKILLS` in [agent_tools.sh](../source/agent_tools.sh):

@@ -87,6 +87,8 @@ if "$install_claude"; then
 fi
 if "$install_antigravity"; then
   backup_setting antigravity "$(antigravity_config_dir)/settings.json"
+  backup_setting antigravity-cli "$HOME/.gemini/antigravity-cli/settings.json"
+  backup_setting antigravity-config "$HOME/.gemini/config/config.json"
   install_guidance antigravity "$CURDIR/antigravity/.gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 fi
 
@@ -173,6 +175,10 @@ install_skills() {
 }
 
 install_antigravity_pstack() {
+  if ! command -v agy >/dev/null 2>&1; then
+    echo "Warning: agy CLI not found; skipping pstack plugin install for Antigravity." >&2
+    return 0
+  fi
   # agy installs plugins only from a local directory, so install from a fresh clone.
   pstack_commit=$(git ls-remote "https://github.com/$PSTACK_REPOSITORY" HEAD | cut -f1)
   [[ -n "$pstack_commit" ]] || { echo "Could not read the latest commit of $PSTACK_REPOSITORY." >&2; exit 1; }
@@ -191,10 +197,18 @@ install_antigravity_pstack() {
   echo "Start a new Antigravity chat to load the installed skills."
 }
 
+clean_broken_skill_links() {
+  local dir
+  for dir in "$@"; do
+    if [[ -d "$dir" ]]; then find "$dir" -maxdepth 1 -type l ! -exec test -e {} \; -print -delete; fi
+  done
+}
+
 node -e 'if (Number(process.versions.node.split(".")[0]) < 24) { console.error("GSD Core requires Node.js 24 or newer."); process.exit(1); }'
 
 if "$install_antigravity" && ! "$install_codex" && ! "$install_claude"; then
   install_skills antigravity
+  clean_broken_skill_links "$HOME/.gemini/config/skills"
   install_gsd --antigravity
   install_antigravity_pstack
   exit 0
@@ -305,9 +319,7 @@ for runtime in "${runtimes[@]}"; do
   fi
 done
 # Skill links whose target was removed only add errors to the skill list.
-for dir in "$HOME/.agents/skills" "${CODEX_HOME:-$HOME/.codex}/skills" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"; do
-  if [[ -d "$dir" ]]; then find "$dir" -maxdepth 1 -type l ! -exec test -e {} \; -print -delete; fi
-done
+clean_broken_skill_links "$HOME/.agents/skills" "${CODEX_HOME:-$HOME/.codex}/skills" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.gemini/config/skills"
 gsd_runtimes=("${runtimes[@]}")
 if "$install_antigravity"; then gsd_runtimes+=(antigravity); fi
 install_gsd "${gsd_runtimes[@]/#/--}"
