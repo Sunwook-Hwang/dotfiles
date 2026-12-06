@@ -35,26 +35,24 @@ plugin_dir() {
     console.log(`${id.split("@")[1]}/${name}/${plugins[id][0].version}`);' "$1" "$CLAUDE_DIR/plugins/installed_plugins.json"
 }
 
-# Skills are often links into ~/.agents/skills; copy their contents and skip broken links, which
-# Claude Code ignores here too. synced holds claude.ai account skills, which Claude Code syncs itself.
-# Never bundle skills from private-skills (or prefixed with private-) into the public offline bundle.
-PRIVATE_SKILLS_DIR="${PRIVATE_SKILLS_DIR:-$(dirname "$CURDIR")/private-skills}"
+# Whitelist only skills owned by this dotfiles repo ($CURDIR/skills/*, $CURDIR/.source/*)
+# and GSD skills installed by install_agent_tools.sh (gsd-*). Everything else in
+# ~/.claude/skills (account-synced, machine-local, or external skills) is skipped.
 mkdir -p "$root/skills" "$root/agents"
 for skill in "$CLAUDE_DIR/skills"/*; do
   sname="${skill##*/}"
-  if [[ "$sname" == synced ]]; then
-    continue
-  fi
-  if [[ "$sname" == private-* ]] || [[ -d "$PRIVATE_SKILLS_DIR/skills/$sname" ]]; then
-    echo "Skipping private skill: $sname" >&2
-    continue
-  fi
-  if [[ -L "$skill" ]]; then
+  include=false
+  if [[ "$sname" == gsd-* && -d "$skill" ]]; then
+    include=true
+  elif [[ -L "$skill" ]]; then
     link_target="$(readlink "$skill")"
-    if [[ "$link_target" == "$PRIVATE_SKILLS_DIR"/* || "$link_target" == */private-skills/* ]]; then
-      echo "Skipping private skill link: $sname -> $link_target" >&2
-      continue
+    if [[ "$link_target" == "$CURDIR/skills/"* || "$link_target" == "$CURDIR/.source/"* ]]; then
+      include=true
     fi
+  fi
+  if ! "$include"; then
+    echo "Skipping non-dotfiles skill: $sname" >&2
+    continue
   fi
   if [[ -e "$skill" ]]; then
     cp -RL "$skill" "$root/skills/"
