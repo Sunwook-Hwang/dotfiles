@@ -54,10 +54,10 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 <h1>[실험명] 실험 보고서</h1>
 <p><strong>작성자:</strong> [TBD] / <strong>일자:</strong> YYYY-MM-DD / <strong>결론:</strong> [채택 / 보류 / 기각]</p>
 
-<h2>1. 목적 및 가설</h2>
+<h2>1. 문제 상황 및 목적</h2>
 <ul>
-  <li><strong>목적:</strong> [실험 배경 및 목표]</li>
-  <li><strong>가설:</strong> [변경 사항] 적용 시 [핵심 지표] 개선 여부 확인</li>
+  <li><strong>문제 상황:</strong> [현재 상태와 수치]</li>
+  <li><strong>목적:</strong> [적용한 변경과 확인할 지표]</li>
   <li><strong>성공 기준:</strong> [정량 기준]</li>
 </ul>
 

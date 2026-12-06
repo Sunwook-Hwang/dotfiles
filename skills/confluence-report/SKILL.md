@@ -17,10 +17,13 @@ description: >-
 
 Write clean, plain **Confluence Storage Format XHTML** reports saved as `.xhtml` files for direct paste into Confluence Source Editor (`<>`).
 
-## Priority #1: No AI Tone (AI 말투 금지)
+## Priority #1: Concise, plain facts (간결하고 담백한 팩트 전달)
 
-Write like a senior engineer leaving concise notes for teammates — never like an LLM generating a corporate summary.
+The report exists to hand teammates facts: what was done, what the numbers are, what is left. Write like a senior engineer leaving short notes, never like an LLM producing a summary.
 
+- One fact per bullet: what changed, with the number, unit, and date when there is one. Cut anything that carries no fact.
+- Add no evaluation, motivation, or filler the source does not state. Explain a cause only if it was measured or read in a commit; otherwise write `원인 미확인`.
+- Keep sections short. A section with nothing to say gets one line (`없음`, `남은 작업 없음`), not padding.
 - Banned filler and hype patterns (Korean and English) are in [references/ai-tone.md](./references/ai-tone.md). Read it before writing.
 - **Write plain facts instead**:
   - Bad: `캐싱 아키텍처를 체계적으로 도입하여 전반적인 응답 성능을 획기적으로 개선하였습니다.`
@@ -40,7 +43,7 @@ Write like a senior engineer leaving concise notes for teammates — never like 
 
 1. **Identify report type** (ask only if ambiguous):
    - **Weekly Report (`weekly`)**: 워킹 아이템별 `<h2>` 섹션을 만들고, 각 섹션에 `요약`(불릿), `완료`(불릿), `진행 상황`(체크포인트 투두리스트 `ac:task-list`, 남은 일이 없으면 불릿 한 줄)을 `<h3>`으로 씁니다. 끝에 `이슈 / 공유 사항`을 둡니다. 수치 비교, 추세, 스크린샷이 있으면 해당 아이템 아래에 표, 그래프, 이미지를 넣습니다. 워킹 아이템 이름은 사용자 표현을 따르고, 불분명하면 커밋·노트에서 묶어 제안한 뒤 확인받습니다.
-   - **Experiment Report (`experiment`)**: 목적·가설, 실험 조건, 결과(불릿), 분석, 결론·후속 조치
+   - **Experiment Report (`experiment`)**: 문제 상황·목적('가설'이라는 표현은 쓰지 않습니다), 실험 조건, 결과(불릿), 분석, 결론·후속 조치. 독자가 결론만 읽어도 되는 보고서이거나 사용자가 요청하면 `결론`을 `문제 상황·목적` 바로 뒤로 올립니다(기본 순서는 끝).
    - **Project/Task Result Report (`result`)**: 개요, 주요 변경사항, 검증 결과, 이슈·후속 조치
 2. **Weekly carry-over mode (이어쓰기)**:
    - Works with **either** a previous `.xhtml` file **or** pasted text / notes / chat context from last week.
