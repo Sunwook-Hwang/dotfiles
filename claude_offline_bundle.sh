@@ -37,11 +37,26 @@ plugin_dir() {
 
 # Skills are often links into ~/.agents/skills; copy their contents and skip broken links, which
 # Claude Code ignores here too. synced holds claude.ai account skills, which Claude Code syncs itself.
+# Never bundle skills from private-skills (or prefixed with private-) into the public offline bundle.
+PRIVATE_SKILLS_DIR="${PRIVATE_SKILLS_DIR:-$(dirname "$CURDIR")/private-skills}"
 mkdir -p "$root/skills" "$root/agents"
 for skill in "$CLAUDE_DIR/skills"/*; do
-  if [[ "${skill##*/}" == synced ]]; then
+  sname="${skill##*/}"
+  if [[ "$sname" == synced ]]; then
     continue
-  elif [[ -e "$skill" ]]; then
+  fi
+  if [[ "$sname" == private-* ]] || [[ -d "$PRIVATE_SKILLS_DIR/skills/$sname" ]]; then
+    echo "Skipping private skill: $sname" >&2
+    continue
+  fi
+  if [[ -L "$skill" ]]; then
+    link_target="$(readlink "$skill")"
+    if [[ "$link_target" == "$PRIVATE_SKILLS_DIR"/* || "$link_target" == */private-skills/* ]]; then
+      echo "Skipping private skill link: $sname -> $link_target" >&2
+      continue
+    fi
+  fi
+  if [[ -e "$skill" ]]; then
     cp -RL "$skill" "$root/skills/"
   else
     echo "Skipping broken skill link: $skill" >&2
