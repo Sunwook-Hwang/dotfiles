@@ -1,0 +1,13 @@
+kind,target,util_pct,stall_pct,bw_gbps,note
+module,u_cnt,42.0,2.5,,Address generator
+module,u_rf,64.5,8.0,,Dual-port register traffic
+module,u_alu,78.2,11.4,,Compute active
+module,u_mem,93.5,21.0,,SRAM bank bottleneck
+port,u_cnt.count,42.0,,3.36,
+port,u_rf.rdata,64.5,,5.16,
+port,u_alu.result,78.2,,6.26,
+port,u_mem.addr,86.0,,6.88,
+port,u_mem.wdata,78.2,,6.26,
+port,u_mem.rdata,91.4,,7.31,
+port,Top.mem_rdata,91.4,,7.31,
+port,Top.dbg_bus,12.0,,0.96,

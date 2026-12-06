@@ -1,0 +1,20 @@
+{
+  "title": "soc_top — Workload A (Streaming Read/Write)",
+  "cycles": 100000,
+  "modules": {
+    "u_cnt": { "util_pct": 42.0, "stall_pct": 2.5, "note": "Address generator" },
+    "u_rf":  { "util_pct": 64.5, "stall_pct": 8.0, "note": "Dual-port register traffic" },
+    "u_alu": { "util_pct": 78.2, "stall_pct": 11.4, "note": "Compute active" },
+    "u_mem": { "util_pct": 93.5, "stall_pct": 21.0, "note": "SRAM bank bottleneck" }
+  },
+  "ports": {
+    "u_cnt.count":   { "util_pct": 42.0, "bw_gbps": 3.36 },
+    "u_rf.rdata":    { "util_pct": 64.5, "bw_gbps": 5.16 },
+    "u_alu.result":  { "util_pct": 78.2, "bw_gbps": 6.26 },
+    "u_mem.addr":    { "util_pct": 86.0, "bw_gbps": 6.88 },
+    "u_mem.wdata":   { "util_pct": 78.2, "bw_gbps": 6.26 },
+    "u_mem.rdata":   { "util_pct": 91.4, "bw_gbps": 7.31 },
+    "Top.mem_rdata": { "util_pct": 91.4, "bw_gbps": 7.31 },
+    "Top.dbg_bus":   { "util_pct": 12.0, "bw_gbps": 0.96 }
+  }
+}
