@@ -1,0 +1,91 @@
+{
+  "soc_top": {
+    "roots": [
+      "Top"
+    ],
+    "modules": {
+      "Counter": {
+        "in": 3,
+        "out": 1,
+        "inout": 0
+      },
+      "Alu": {
+        "in": 3,
+        "out": 2,
+        "inout": 0
+      },
+      "RegFile": {
+        "in": 5,
+        "out": 1,
+        "inout": 1
+      },
+      "Top": {
+        "in": 7,
+        "out": 3,
+        "inout": 1
+      },
+      "Sram": {
+        "in": 4,
+        "out": 1,
+        "inout": 0
+      }
+    },
+    "instances": {
+      "Top": [
+        "u_cnt:Counter",
+        "u_alu:Alu",
+        "u_rf:RegFile",
+        "u_mem:Sram"
+      ]
+    },
+    "bindings": {
+      "Top": 21
+    },
+    "widths": {
+      "Counter.count": 8,
+      "Alu.op": 2,
+      "Alu.result": 8,
+      "RegFile.dbg": 8,
+      "Top.dbg_bus": 8,
+      "Sram.addr": 8,
+      "Sram.rdata": 8
+    },
+    "pins_drawn": 32,
+    "unconnected_pins": 0
+  },
+  "edge_cases": {
+    "roots": [
+      "Fabric"
+    ],
+    "modules": {
+      "Lane": {
+        "in": 3,
+        "out": 2,
+        "inout": 0
+      },
+      "Fabric": {
+        "in": 7,
+        "out": 2,
+        "inout": 2
+      }
+    },
+    "instances": {
+      "Fabric": [
+        "lane0:Lane",
+        "lane1:Lane"
+      ]
+    },
+    "bindings": {
+      "Fabric": 8
+    },
+    "widths": {
+      "Lane.din": 16,
+      "Lane.dout": 16,
+      "Lane.valid": 1,
+      "Fabric.cfg": 8,
+      "Fabric.cmd_in": 32
+    },
+    "pins_drawn": 21,
+    "unconnected_pins": 2
+  }
+}
