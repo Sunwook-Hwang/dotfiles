@@ -28,6 +28,31 @@ MARGIN = 44
 SLOT = 16
 LANE_PITCH = 22
 
+THEMES = {
+    "light": {
+        "bg": "#ffffff", "page_fg": "#1f2d3d", "sub": "#5b6b82",
+        "wrap_border": "#e1e6ee", "th_bg": "#eef2f7", "td_border": "#c8d1dc",
+        "boundary_bg": "#fbfcfe", "boundary_stroke": "#5b6b82",
+        "box_bg": "#ffffff", "head_bg": "#e8eef7", "box_stroke": "#1f3a5f",
+        "title": "#1f2d3d", "inst": "#10243f", "mod": "#4a5b73", "pin": "#1b2a3d", "w": "#7a8798",
+        "wire": "#2d5fa8", "clk": "#2e8b57", "rst": "#b45309", "cdc": "#c026d3",
+        "asgn": "#475569", "inet": "#64748b", "nc": "#c0392b", "nc_bg": "#fff5f5",
+        "mux_bg": "#f8fafc", "port_bg": "#ffffff", "warn_fg": "#8a5a00",
+        "clk_tints": ["#e8eef7", "#e6f4ea", "#fef3c7", "#f3e8ff"],
+    },
+    "dark": {
+        "bg": "#0d1117", "page_fg": "#e6edf3", "sub": "#8b949e",
+        "wrap_border": "#30363d", "th_bg": "#21262d", "td_border": "#30363d",
+        "boundary_bg": "#161b22", "boundary_stroke": "#6e7681",
+        "box_bg": "#1c2128", "head_bg": "#263040", "box_stroke": "#79c0ff",
+        "title": "#f0f6fc", "inst": "#f0f6fc", "mod": "#9da7b3", "pin": "#e6edf3", "w": "#8b949e",
+        "wire": "#58a6ff", "clk": "#3fb950", "rst": "#f0883e", "cdc": "#e879f9",
+        "asgn": "#8b949e", "inet": "#8b949e", "nc": "#f85149", "nc_bg": "#3c1c1e",
+        "mux_bg": "#263040", "port_bg": "#1c2128", "warn_fg": "#e3b341",
+        "clk_tints": ["#263040", "#1b3326", "#3b2c1a", "#322242"],
+    },
+}
+
 
 def is_active_low(name):
     low = name.lower()
@@ -435,7 +460,8 @@ def choose_plan(top_name, model, aspect=None):
             best_plan = cand
     return best_plan
 
-def svg_for(top_name, model, aspect=None):
+def svg_for(top_name, model, aspect=None, theme="light"):
+    th = THEMES[theme]
     plan = choose_plan(top_name, model, aspect=aspect)
     blocks, parent_pins, nets, assign_meta = plan["blocks"], plan["parent_pins"], plan["nets"], plan["assign_meta"]
     wired_pins = {id(p) for ps in nets.values() for p in ps}
@@ -459,38 +485,38 @@ def svg_for(top_name, model, aspect=None):
         '<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
         'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>'
         '</defs>')
-    add('<style>'
-        '.boundary{fill:#fbfcfe;stroke:#5b6b82;stroke-width:1.4;stroke-dasharray:7 4}'
-        '.title{font:600 14px system-ui,sans-serif;fill:#1f2d3d}'
-        '.box{fill:#fff;stroke:#1f3a5f;stroke-width:1.6}'
-        '.head{fill:#e8eef7;stroke:#1f3a5f;stroke-width:1.6}'
-        '.inst{font:600 13px system-ui,sans-serif;fill:#10243f}'
-        '.mod{font:12px ui-monospace,Menlo,monospace;fill:#4a5b73}'
-        '.pin{font:11px ui-monospace,Menlo,monospace;fill:#1b2a3d}'
-        '.w{fill:#7a8798}'
-        '.stub{stroke:#1f3a5f;stroke-width:1.4;fill:none}'
-        '.wire{stroke:#2d5fa8;stroke-width:1.4;fill:none}'
-        '.bus{stroke-width:2.8}'
-        '.clk{stroke:#2e8b57}'
-        '.rst{stroke:#b45309}'
-        '.cdc{stroke:#c026d3;stroke-dasharray:5 3}'
-        '.asgn{stroke:#475569;stroke-dasharray:5 3}'
-        '.mux{fill:#f8fafc;stroke:#1f3a5f;stroke-width:1.4}'
-        '.muxtxt{font:600 8.5px system-ui,sans-serif;fill:#1f3a5f}'
-        '.net-asgn{fill:#475569}'
-        '.net-cdc{fill:#c026d3}'
-        '.slash{stroke:#1f3a5f;stroke-width:1.5}'
-        '.inv{fill:#fff;stroke:#1f3a5f;stroke-width:1.4}'
-        '.net{font:10.5px ui-monospace,Menlo,monospace;fill:#2d5fa8;paint-order:stroke;stroke:#fbfcfe;stroke-width:3.5px;stroke-linejoin:round}'
-        '.net-clk{fill:#2e8b57}'
-        '.net-rst{fill:#b45309}'
-        '.inet{font:italic 10px ui-monospace,Menlo,monospace;fill:#64748b;paint-order:stroke;stroke:#fbfcfe;stroke-width:3px;stroke-linejoin:round}'
-        '.nc{fill:#fff;stroke:#c0392b;stroke-width:1.4}'
-        '.dot{fill:#2d5fa8}'
-        '.portglyph{fill:#fff;stroke:#1f3a5f;stroke-width:1.5}'
-        '.portname{font:600 12px ui-monospace,Menlo,monospace;fill:#10243f}'
-        '</style>')
-    add(f'<rect x="0" y="0" width="{width:.0f}" height="{height:.0f}" fill="#ffffff"/>')
+    add(f'<style>'
+        f'.boundary{{fill:{th["boundary_bg"]};stroke:{th["boundary_stroke"]};stroke-width:1.4;stroke-dasharray:7 4}}'
+        f'.title{{font:600 14px system-ui,sans-serif;fill:{th["title"]}}}'
+        f'.box{{fill:{th["box_bg"]};stroke:{th["box_stroke"]};stroke-width:1.6}}'
+        f'.head{{fill:{th["head_bg"]};stroke:{th["box_stroke"]};stroke-width:1.6}}'
+        f'.inst{{font:600 13px system-ui,sans-serif;fill:{th["inst"]}}}'
+        f'.mod{{font:12px ui-monospace,Menlo,monospace;fill:{th["mod"]}}}'
+        f'.pin{{font:11px ui-monospace,Menlo,monospace;fill:{th["pin"]}}}'
+        f'.w{{fill:{th["w"]}}}'
+        f'.stub{{stroke:{th["box_stroke"]};stroke-width:1.4;fill:none}}'
+        f'.wire{{stroke:{th["wire"]};stroke-width:1.4;fill:none}}'
+        f'.bus{{stroke-width:2.8}}'
+        f'.clk{{stroke:{th["clk"]}}}'
+        f'.rst{{stroke:{th["rst"]}}}'
+        f'.cdc{{stroke:{th["cdc"]};stroke-dasharray:5 3}}'
+        f'.asgn{{stroke:{th["asgn"]};stroke-dasharray:5 3}}'
+        f'.mux{{fill:{th["mux_bg"]};stroke:{th["box_stroke"]};stroke-width:1.4}}'
+        f'.muxtxt{{font:600 8.5px system-ui,sans-serif;fill:{th["inst"]}}}'
+        f'.net-asgn{{fill:{th["asgn"]}}}'
+        f'.net-cdc{{fill:{th["cdc"]}}}'
+        f'.slash{{stroke:{th["box_stroke"]};stroke-width:1.5}}'
+        f'.inv{{fill:{th["box_bg"]};stroke:{th["box_stroke"]};stroke-width:1.4}}'
+        f'.net{{font:10.5px ui-monospace,Menlo,monospace;fill:{th["wire"]};paint-order:stroke;stroke:{th["boundary_bg"]};stroke-width:3.5px;stroke-linejoin:round}}'
+        f'.net-clk{{fill:{th["clk"]}}}'
+        f'.net-rst{{fill:{th["rst"]}}}'
+        f'.inet{{font:italic 10px ui-monospace,Menlo,monospace;fill:{th["inet"]};paint-order:stroke;stroke:{th["boundary_bg"]};stroke-width:3px;stroke-linejoin:round}}'
+        f'.nc{{fill:{th["box_bg"]};stroke:{th["nc"]};stroke-width:1.4}}'
+        f'.dot{{fill:{th["wire"]}}}'
+        f'.portglyph{{fill:{th["port_bg"]};stroke:{th["box_stroke"]};stroke-width:1.5}}'
+        f'.portname{{font:600 12px ui-monospace,Menlo,monospace;fill:{th["inst"]}}}'
+        f'</style>')
+    add(f'<rect x="0" y="0" width="{width:.0f}" height="{height:.0f}" fill="{th["bg"]}"/>')
     if ox or oy:
         add(f'<g transform="translate({ox:.1f},{oy:.1f})">')
     add(f'<rect class="boundary" x="{bx0:.1f}" y="{by0:.1f}" width="{bx1 - bx0:.1f}" '
@@ -505,7 +531,7 @@ def svg_for(top_name, model, aspect=None):
         if clks:
             block_clk[bname] = clks[0]
     distinct_clks = sorted(set(block_clk.values()))
-    clk_tints = ["#e8eef7", "#e6f4ea", "#fef3c7", "#f3e8ff"]
+    clk_tints = th["clk_tints"]
     multi_clk = len(distinct_clks) > 1
 
     for net, pins in nets.items():
@@ -568,7 +594,7 @@ def svg_for(top_name, model, aspect=None):
     for block in blocks.values():
         add(f'<g data-instance="{html.escape(block.inst)}" data-module="{html.escape(block.module)}">')
         add(f'<rect class="box" x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{block.h:.1f}" rx="3"/>')
-        tint = clk_tints[distinct_clks.index(block_clk[block.inst]) % len(clk_tints)] if (multi_clk and block.inst in block_clk) else "#e8eef7"
+        tint = clk_tints[distinct_clks.index(block_clk[block.inst]) % len(clk_tints)] if (multi_clk and block.inst in block_clk) else th["head_bg"]
         add(f'<rect class="head" style="fill:{tint}" x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{HEADER - 6}" rx="3"/>')
         add(f'<text class="inst" x="{block.x + block.w / 2:.1f}" y="{block.y + 19:.1f}" text-anchor="middle">{html.escape(block.inst)}</text>')
         add(f'<text class="mod" x="{block.x + block.w / 2:.1f}" y="{block.y + 34:.1f}" text-anchor="middle">: {html.escape(block.module)}</text>')
@@ -659,8 +685,9 @@ def expected_pin_total(top_name, model):
     return total
 
 
-def render(top_name, model, aspect=None):
-    svg, drawn = svg_for(top_name, model, aspect=aspect)
+def render(top_name, model, aspect=None, theme="light"):
+    th = THEMES[theme]
+    svg, drawn = svg_for(top_name, model, aspect=aspect, theme=theme)
     expected = expected_pin_total(top_name, model)
     if drawn != expected:
         raise SystemExit(f"Pin count mismatch: drew {drawn}, parsed {expected}")
@@ -675,16 +702,16 @@ def render(top_name, model, aspect=None):
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>{html.escape(top_name)} block diagram</title>
 <style>
-body{{font:14px system-ui,sans-serif;margin:24px;color:#1f2d3d;background:#fff}}
+body{{font:14px system-ui,sans-serif;margin:24px;color:{th['page_fg']};background:{th['bg']}}}
 h1{{font-size:18px;margin:0 0 4px}}
-.sub{{color:#5b6b82;margin:0 0 16px}}
+.sub{{color:{th['sub']};margin:0 0 16px}}
 table{{border-collapse:collapse;margin:16px 0}}
-th,td{{border:1px solid #c8d1dc;padding:5px 12px;text-align:center}}
-th{{background:#eef2f7}}
+th,td{{border:1px solid {th['td_border']};padding:5px 12px;text-align:center}}
+th{{background:{th['th_bg']}}}
 td:first-child{{text-align:left}}
-.legend{{color:#5b6b82;font-size:12px}}
-ul{{color:#8a5a00;font-size:13px}}
-.wrap{{overflow:auto;border:1px solid #e1e6ee;border-radius:6px;padding:8px}}
+.legend{{color:{th['sub']};font-size:12px}}
+ul{{color:{th['warn_fg']};font-size:13px}}
+.wrap{{overflow:auto;border:1px solid {th['wrap_border']};border-radius:6px;padding:8px;background:{th['bg']}}}
 </style></head><body>
 <h1>{html.escape(top_name)}</h1>
 <p class="sub">Pins drawn: {drawn} = ports parsed from source: {expected} (top module plus one block per instance)</p>
@@ -713,7 +740,7 @@ def find_chrome():
     return None
 
 
-def export_png(svg_text, png_path, width, height, scale=2):
+def export_png(svg_text, png_path, width, height, scale=2, bg="#ffffff"):
     rsvg = shutil.which("rsvg-convert")
     if rsvg:
         subprocess.run(
@@ -728,7 +755,7 @@ def export_png(svg_text, png_path, width, height, scale=2):
     with tempfile.TemporaryDirectory() as tmp:
         html_file = Path(tmp) / "diagram.html"
         html_file.write_text(
-            f"<!DOCTYPE html><html><body style=\"margin:0;background:#fff\">{svg_text}</body></html>",
+            f"<!DOCTYPE html><html><body style=\"margin:0;background:{bg}\">{svg_text}</body></html>",
             encoding="utf-8",
         )
         subprocess.run(
@@ -748,9 +775,9 @@ def export_png(svg_text, png_path, width, height, scale=2):
         )
 
 
-def render_svg(top_name, model, aspect=None):
+def render_svg(top_name, model, aspect=None, theme="light"):
     import re
-    svg, drawn = svg_for(top_name, model, aspect=aspect)
+    svg, drawn = svg_for(top_name, model, aspect=aspect, theme=theme)
     expected = expected_pin_total(top_name, model)
     if drawn != expected:
         raise SystemExit(f"Pin count mismatch: drew {drawn}, parsed {expected}")
@@ -760,8 +787,9 @@ def render_svg(top_name, model, aspect=None):
 
 
 
-def render_drawio(top_name, model, aspect=None):
+def render_drawio(top_name, model, aspect=None, theme="light"):
     """Emit an editable draw.io (.drawio / mxGraphModel XML) file with glued orthogonal connectors."""
+    th = THEMES[theme]
     plan = choose_plan(top_name, model, aspect=aspect)
     blocks, parent_pins, nets, assign_meta = plan["blocks"], plan["parent_pins"], plan["nets"], plan["assign_meta"]
     wired_pins = {id(p) for ps in nets.values() for p in ps}
@@ -784,9 +812,9 @@ def render_drawio(top_name, model, aspect=None):
     bid = next_id()
     cells.append(
         f'<mxCell id="{bid}" value="{esc(top_name)}" '
-        f'style="rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=6 4;fillColor=#fbfcfe;'
-        f'strokeColor=#5b6b82;strokeWidth=1.4;verticalAlign=top;align=left;spacingLeft=10;'
-        f'spacingTop=6;fontStyle=1;fontSize=13;fontColor=#1f2d3d;container=0;" '
+        f'style="rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=6 4;fillColor={th["boundary_bg"]};'
+        f'strokeColor={th["boundary_stroke"]};strokeWidth=1.4;verticalAlign=top;align=left;spacingLeft=10;'
+        f'spacingTop=6;fontStyle=1;fontSize=13;fontColor={th["title"]};container=0;" '
         f'vertex="1" parent="1">'
         f'<mxGeometry x="{bx0:.1f}" y="{by0:.1f}" width="{bx1 - bx0:.1f}" height="{by1 - by0:.1f}" as="geometry"/>'
         f'</mxCell>'
@@ -802,8 +830,8 @@ def render_drawio(top_name, model, aspect=None):
         cells.append(
             f'<mxCell id="{gid}" value="{esc(title)}" '
             f'style="swimlane;startSize={HEADER - 6};rounded=1;arcSize=4;whiteSpace=wrap;html=1;'
-            f'fillColor=#e8eef7;swimlaneFillColor=#ffffff;strokeColor=#1f3a5f;strokeWidth=1.6;'
-            f'fontStyle=1;fontSize=12;fontColor=#10243f;collapsible=0;" '
+            f'fillColor={th["head_bg"]};swimlaneFillColor={th["box_bg"]};strokeColor={th["box_stroke"]};strokeWidth=1.6;'
+            f'fontStyle=1;fontSize=12;fontColor={th["inst"]};collapsible=0;" '
             f'vertex="1" parent="1">'
             f'<mxGeometry x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{block.h:.1f}" as="geometry"/>'
             f'</mxCell>'
@@ -822,9 +850,9 @@ def render_drawio(top_name, model, aspect=None):
             label = f"{prefix}{pin_label(port)}" + (f" {suffix}" if suffix else "")
             align = "left" if left else "right"
             unconn = pin.net is None
-            stroke = "#c0392b" if unconn else "none"
-            fill = "#fff5f5" if unconn else "none"
-            font_col = "#2e8b57" if port["clock"] else ("#b45309" if is_reset(port["name"]) else "#1b2a3d")
+            stroke = th["nc"] if unconn else "none"
+            fill = th["nc_bg"] if unconn else "none"
+            font_col = th["clk"] if port["clock"] else (th["rst"] if is_reset(port["name"]) else th["pin"])
             cells.append(
                 f'<mxCell id="{pid}" value="{esc(label)}" '
                 f'style="text;html=1;align={align};verticalAlign=middle;spacingLeft=4;spacingRight=4;'
@@ -847,10 +875,10 @@ def render_drawio(top_name, model, aspect=None):
         py = pin.y - ph / 2
         label = pin_label(port) + (" " + width_label(port["width"]) if width_label(port["width"]) else "")
         align = "right" if left else "left"
-        font_col = "#2e8b57" if port["clock"] else ("#b45309" if is_reset(port["name"]) else "#10243f")
+        font_col = th["clk"] if port["clock"] else (th["rst"] if is_reset(port["name"]) else th["inst"])
         cells.append(
             f'<mxCell id="{pid}" value="{esc(label)}" '
-            f'style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#1f3a5f;strokeWidth=1.4;'
+            f'style="rounded=1;whiteSpace=wrap;html=1;fillColor={th["port_bg"]};strokeColor={th["box_stroke"]};strokeWidth=1.4;'
             f'align={align};verticalAlign=middle;spacingLeft=6;spacingRight=6;fontFamily=monospace;'
             f'fontStyle=1;fontSize=11;fontColor={font_col};" '
             f'vertex="1" parent="1" data-count="{port["count"]}">'
@@ -879,7 +907,7 @@ def render_drawio(top_name, model, aspect=None):
         w = max([p.port["width"] or 1 for p in pins])
         bidir = any(p.port["dir"] == "inout" for p in pins)
         ameta = assign_meta.get(net)
-        color = "#2e8b57" if clock else ("#b45309" if reset else ("#c026d3" if cdc else ("#475569" if ameta else "#2d5fa8")))
+        color = th["clk"] if clock else (th["rst"] if reset else (th["cdc"] if cdc else (th["asgn"] if ameta else th["wire"])))
         dashed = "dashed=1;" if (cdc or ameta) else ""
         sw = 2.6 if bus else 1.4
         base_lbl = (f"{ameta['src']} (mux)" if ameta["mux"] else f"{ameta['src']} (assign)") if ameta else net
@@ -899,7 +927,7 @@ def render_drawio(top_name, model, aspect=None):
                 f'style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;'
                 f'exitX={exit_x};exitY=0.5;exitDx=0;exitDy=0;entryX={entry_x};entryY=0.5;entryDx=0;entryDy=0;'
                 f'{arrows}{dashed}strokeColor={color};strokeWidth={sw};fontFamily=monospace;fontSize=10;fontColor={color};'
-                f'labelBackgroundColor=#fbfcfe;" '
+                f'labelBackgroundColor={th["boundary_bg"]};" '
                 f'edge="1" parent="1" source="{src_id}" target="{dst_id}">'
                 f'<mxGeometry relative="1" as="geometry"/>'
                 f'</mxCell>'
@@ -912,7 +940,7 @@ def render_drawio(top_name, model, aspect=None):
         f'  <diagram id="hw-{esc(top_name)}" name="{esc(top_name)}">\n'
         f'    <mxGraphModel dx="{width}" dy="{height}" grid="1" gridSize="10" guides="1" tooltips="1" '
         f'connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="{width}" pageHeight="{height}" '
-        'background="#ffffff">\n'
+        f'background="{th["bg"]}">\n'
         '      <root>\n'
         '        <mxCell id="0"/>\n'
         '        <mxCell id="1" parent="0"/>\n'
@@ -932,6 +960,7 @@ def main():
     ap.add_argument("--png", help="also export 2x raster PNG here")
     ap.add_argument("--drawio", help="also export editable draw.io XML here")
     ap.add_argument("--aspect", help="target width:height aspect ratio, e.g. 1:1, 16:9, 4:3")
+    ap.add_argument("--theme", choices=["light", "dark"], default="light", help="color theme (light or dark)")
     args = ap.parse_args()
     model = parse_sources(args.paths)
     if not model["modules"]:
@@ -950,29 +979,29 @@ def main():
         out_path = Path(args.output or f"{top}.html")
         suf = out_path.suffix.lower()
         if suf == ".svg":
-            svg, _, _ = render_svg(top, model, aspect=aspect)
+            svg, _, _ = render_svg(top, model, aspect=aspect, theme=args.theme)
             out_path.write_text(svg, encoding="utf-8")
         elif suf == ".png":
-            svg, w, h = render_svg(top, model, aspect=aspect)
-            export_png(svg, out_path, w, h)
+            svg, w, h = render_svg(top, model, aspect=aspect, theme=args.theme)
+            export_png(svg, out_path, w, h, bg=THEMES[args.theme]["bg"])
         elif suf == ".drawio":
-            out_path.write_text(render_drawio(top, model, aspect=aspect), encoding="utf-8")
+            out_path.write_text(render_drawio(top, model, aspect=aspect, theme=args.theme), encoding="utf-8")
         else:
-            out_path.write_text(render(top, model, aspect=aspect), encoding="utf-8")
+            out_path.write_text(render(top, model, aspect=aspect, theme=args.theme), encoding="utf-8")
         outputs.append(out_path)
     if args.svg:
         svg_path = Path(args.svg)
-        svg, _, _ = render_svg(top, model, aspect=aspect)
+        svg, _, _ = render_svg(top, model, aspect=aspect, theme=args.theme)
         svg_path.write_text(svg, encoding="utf-8")
         outputs.append(svg_path)
     if args.png:
         png_path = Path(args.png)
-        svg, w, h = render_svg(top, model, aspect=aspect)
-        export_png(svg, png_path, w, h)
+        svg, w, h = render_svg(top, model, aspect=aspect, theme=args.theme)
+        export_png(svg, png_path, w, h, bg=THEMES[args.theme]["bg"])
         outputs.append(png_path)
     if args.drawio:
         drawio_path = Path(args.drawio)
-        drawio_path.write_text(render_drawio(top, model, aspect=aspect), encoding="utf-8")
+        drawio_path.write_text(render_drawio(top, model, aspect=aspect, theme=args.theme), encoding="utf-8")
         outputs.append(drawio_path)
     for out_path in outputs:
         print(f"OK: {out_path}")
