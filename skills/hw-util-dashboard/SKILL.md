@@ -56,8 +56,7 @@ Overlay workload utilization metrics (per-module `%`, stall `%`, per-port/net `%
 
 `python3 <skill_dir>/../../test/skills/hw-util-dashboard/run_tests.py` verifies JSON and CSV inputs against `soc_top`, checks pin counts and bottleneck counts, and verifies typo warnings.
 
-## Companion Skills (`graphify`, `archify` — optional soft links)
+## Companion Skills (Optional)
 
-This skill works standalone with zero hard dependencies. When `graphify` or `archify` is installed, combine them as soft-linked companions:
-- **`graphify` (structure discovery before parsing)**: for large or unfamiliar HW repos (or when `graphify-out/` already exists), query `graphify` first to locate the top module and submodule files before generating `model.json` with `parse_*.py`. Never fabricate utilization metrics or pins from a graph summary.
-- **`archify` (narrative report alongside the dashboard)**: use `render_dashboard.py` for interactive pin/block utilization heatmaps. If the user also wants a **high-level bottleneck walkthrough, comparison explainer page, or sequence/dataflow narrative**, hand off to `archify` using `model.json` and the verified utilization table as ground-truth evidence.
+- **OPTIONAL COMPANION (`graphify`):** If `graphify` is installed AND (`graphify-out/` exists OR the target directory contains >20 source files), query `graphify` first to locate the top module and submodule files before generating `model.json` with `parse_*.py`. Otherwise skip `graphify` and run `parse_*.py` directly. Never fabricate utilization metrics or pins from `graphify`.
+- **OPTIONAL COMPANION (`archify`):** If `archify` is installed AND the user asks for a narrative walkthrough, comparison explainer page, or sequence/dataflow view alongside the heatmap, pass `model.json` and the verified utilization table to `archify`. For interactive pin/block heatmaps, stay in `hw-util-dashboard`.
