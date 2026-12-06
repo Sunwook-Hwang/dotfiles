@@ -131,6 +131,28 @@ function link_lua_config {
   echo "Linked $config -> $source"
 }
 
+# Custom local skills live once under skills/<name>/ and are linked into every agent's skill folder.
+function link_custom_skills {
+  [[ -d "$CURDIR/skills" ]] || return 0
+  local skill_dir name dest_root dest
+  for skill_dir in "$CURDIR/skills"/*; do
+    [[ -d "$skill_dir" && -f "$skill_dir/SKILL.md" ]] || continue
+    name="${skill_dir##*/}"
+    for dest_root in "$TARGET/.agents/skills" "$TARGET/.claude/skills" "$TARGET/.gemini/config/skills"; do
+      dest="$dest_root/$name"
+      [[ -L "$dest" && "$(readlink "$dest")" == "$skill_dir" ]] && continue
+      if [[ -e "$dest" || -L "$dest" ]]; then
+        mkdir -p "$BACKUP_DIR/${dest_root#"$TARGET"/}"
+        echo "Backing up existing $dest -> $BACKUP_DIR/${dest#"$TARGET"/}"
+        mv "$dest" "$BACKUP_DIR/${dest#"$TARGET"/}"
+      fi
+      mkdir -p "$dest_root"
+      ln -s "$skill_dir" "$dest"
+      echo "Linked $dest -> $skill_dir"
+    done
+  done
+}
+
 for folder in antigravity claude codex ghostty git herdr zsh tools; do
   [[ -d "$folder" ]] || continue
   echo "Linking $folder"
@@ -143,6 +165,7 @@ for folder in antigravity claude codex ghostty git herdr zsh tools; do
 done
 link_lua_config nvim
 link_lua_config rvim
+link_custom_skills
 
 codex_dir="$TARGET/.codex"
 if [[ "$TARGET" == "$HOME" ]]; then codex_dir="${CODEX_HOME:-$codex_dir}"; fi
