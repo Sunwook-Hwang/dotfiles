@@ -64,6 +64,8 @@ Follow [references/hw-diagram-principles.md](./references/hw-diagram-principles.
 - **Wire junctions**: T-junctions only (no 4-way `+` crosses); fan-out > 2 gets a junction dot; crossing wires without a dot do not connect.
 - **Logical pin order & CDC**: pins inside each block sort as clock/reset → control/addr → data → debug/test; multi-clock designs tint blocks by clock domain and flag cross-domain wires as dashed magenta `[CDC]`.
 
-## Companion Skill (`archify`)
+## Companion Skills (`graphify`, `archify` — optional soft links)
 
-Use this skill for **pin-accurate hardware block diagrams** (exact port counts, widths, and net wiring). If the user instead asks for a **system-level architecture overview, dataflow, FSM lifecycle, or sequence/waterfall diagram** (where individual pins are noise), hand off to the `archify` skill (when installed) using the parsed JSON from `parse_*.py` as ground-truth module/edge evidence.
+This skill works standalone with zero hard dependencies. When `graphify` or `archify` is installed, combine them as soft-linked companions:
+- **`graphify` (structure discovery before parsing)**: for large or unfamiliar multi-directory SystemC repos (or when `graphify-out/` already exists), query `graphify` first to map module/file relationships, locate the true top `SC_MODULE` and submodule paths, and scope the exact files passed to `parse_systemc.py` / `render_html.py`. Keep `parse_systemc.py` as the sole source of truth for exact ports, widths, and pin wiring — never infer pins from a graph summary.
+- **`archify` (high-level views alongside/after parsing)**: use this skill for **pin-accurate IEEE 91 hardware block diagrams** (exact port counts, widths, and net wiring). If the user instead or additionally asks for a **system-level architecture overview, dataflow, FSM lifecycle, sequence/waterfall diagram, PR diff visual, or one-page explainer** (where individual pins are noise), hand off to `archify` using the parsed JSON from `parse_systemc.py` as ground-truth module/edge evidence.

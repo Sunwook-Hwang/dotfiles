@@ -55,3 +55,9 @@ Overlay workload utilization metrics (per-module `%`, stall `%`, per-port/net `%
 ## Check
 
 `python3 <skill_dir>/../../test/skills/hw-util-dashboard/run_tests.py` verifies JSON and CSV inputs against `soc_top`, checks pin counts and bottleneck counts, and verifies typo warnings.
+
+## Companion Skills (`graphify`, `archify` — optional soft links)
+
+This skill works standalone with zero hard dependencies. When `graphify` or `archify` is installed, combine them as soft-linked companions:
+- **`graphify` (structure discovery before parsing)**: for large or unfamiliar HW repos (or when `graphify-out/` already exists), query `graphify` first to locate the top module and submodule files before generating `model.json` with `parse_*.py`. Never fabricate utilization metrics or pins from a graph summary.
+- **`archify` (narrative report alongside the dashboard)**: use `render_dashboard.py` for interactive pin/block utilization heatmaps. If the user also wants a **high-level bottleneck walkthrough, comparison explainer page, or sequence/dataflow narrative**, hand off to `archify` using `model.json` and the verified utilization table as ground-truth evidence.
