@@ -32,6 +32,10 @@ for fname in ("soc_top_util.json", "soc_top_util.csv"):
     check(f"{fname} has 93.5% badge", "93.5%" in page, True)
     check(f"{fname} has heat-high wire", "heat-high" in page, True)
 
+# Custom CSS / DESIGN.md token injection check
+styled = render_dashboard("Top", model, util, theme="dark", custom_css=":root { --panel: #111216; }")
+check("custom_css injected", "--panel: #111216;" in styled, True)
+
 # Typo warning check
 bad_util = {"title": "bad", "cycles": 10, "modules": {"u_ghost": {"util_pct": 50.0}}, "ports": {"u_alu.nope": {"util_pct": 10.0}}}
 bad_warns = validate_util_targets("Top", model, bad_util)
@@ -42,4 +46,4 @@ if failures:
     for f in failures:
         print(" -", f)
     sys.exit(1)
-print("OK: 2 util formats + typo check")
+print("OK: 2 util formats + custom_css + typo check")

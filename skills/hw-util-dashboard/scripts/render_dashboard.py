@@ -576,7 +576,7 @@ def build_svg(top_name, model, util, aspect=None):
     return "\n".join(out), drawn, expected
 
 
-def render_dashboard(top_name, model, util, aspect=None, theme="dark"):
+def render_dashboard(top_name, model, util, aspect=None, theme="dark", custom_css=""):
     svg, drawn, expected = build_svg(top_name, model, util, aspect=aspect)
     top = model["modules"][top_name]
     mod_rows = []
@@ -705,6 +705,7 @@ tr.clickable:hover, tr.selected {{ background: rgba(88,166,255,0.12); }}
 .port-high {{ stroke: var(--high); fill: var(--high-bg); }} .port-mid {{ stroke: var(--mid); fill: var(--mid-bg); }} .port-low {{ stroke: var(--low); }}
 .portname {{ font: 600 12px ui-monospace,Menlo,monospace; fill: var(--fg); }}
 .dimmed {{ opacity: 0.22; }}
+{custom_css}
 </style>
 </head>
 <body>
@@ -865,6 +866,7 @@ def main():
     ap.add_argument("--top", help="module to draw (default: single root in model)")
     ap.add_argument("--aspect", help="diagram aspect ratio, e.g. 16:9, 4:3, 1:1")
     ap.add_argument("--theme", choices=["light", "dark"], default="dark", help="initial dashboard theme")
+    ap.add_argument("--css", help="optional CSS file (e.g. tokens derived from DESIGN.md) appended to <style>")
     ap.add_argument("-o", "--output", default="dashboard.html", help="output HTML file")
     ap.add_argument("--png", help="optional 2x screenshot PNG of the dashboard")
     args = ap.parse_args()
@@ -883,8 +885,9 @@ def main():
         print(f"WARN: {w}", file=sys.stderr)
 
     out_path = Path(args.output)
+    custom_css = Path(args.css).read_text(encoding="utf-8") if args.css else ""
     out_path.write_text(
-        render_dashboard(top, model, util, aspect=parse_aspect(args.aspect), theme=args.theme),
+        render_dashboard(top, model, util, aspect=parse_aspect(args.aspect), theme=args.theme, custom_css=custom_css),
         encoding="utf-8",
     )
     print(f"OK: {out_path}")
