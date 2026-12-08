@@ -457,10 +457,41 @@ class TestClspStartBazel(unittest.TestCase):
         self.assertNotEqual(res_bad.returncode, 0)
         self.assertNotIn("Traceback", res_bad.stderr)
 
-    def test_missing_bazel_exits_cleanly(self) -> None:
-        res = run_cli(["//pkg:all"], cwd=self.ws, env=make_env(self.fake_bin))
-        self.assertNotEqual(res.returncode, 0)
-        self.assertNotIn("Traceback", res.stderr)
+    def test_missing_bazel_falls_back_to_zero_dep_scanner(self) -> None:
+        pkg = self.ws / "xla" / "hlo"
+        pkg.mkdir(parents=True)
+        (pkg / "foo.h").write_text("#pragma once\nint foo_val();\n", encoding="utf-8")
+        (pkg / "foo.cc").write_text('#include "xla/hlo/foo.h"\nint foo_val() { return 42; }\n', encoding="utf-8")
+        (pkg / "plain.c").write_text("int c_val(void) { return 1; }\n", encoding="utf-8")
+        tp = self.ws / "third_party" / "mylib" / "include"
+        tp.mkdir(parents=True)
+        (tp / "mylib.h").write_text("#pragma once\ninline int mylib_v() { return 7; }\n", encoding="utf-8")
+
+        res = run_cli([], cwd=pkg, env=make_env(self.fake_bin))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        cdb = json.loads((self.ws / "compile_commands.json").read_text(encoding="utf-8"))
+        by_file = {e["file"]: e for e in cdb}
+        self.assertIn(str(pkg / "foo.cc"), by_file)
+        self.assertIn(str(pkg / "plain.c"), by_file)
+
+        cpp_args = by_file[str(pkg / "foo.cc")]["arguments"]
+        self.assertIn("-std=c++20", cpp_args)
+        self.assertIn(f"-I{self.ws}", cpp_args)
+        self.assertIn(f"-I{tp}", cpp_args)
+
+        c_args = by_file[str(pkg / "plain.c")]["arguments"]
+        self.assertNotIn("-std=c++20", c_args)
+
+        # Verify real clangd parses foo.cc cleanly using the zero-dep compile_commands.json
+        if shutil.which("clangd"):
+            chk = subprocess.run(
+                ["clangd", f"--compile-commands-dir={self.ws}", f"--check={pkg / 'foo.cc'}"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+            self.assertIn("0 errors", chk.stderr)
 
 
 class TestClspStartCMakeMesonMake(unittest.TestCase):
@@ -583,10 +614,13 @@ b = Path(argv[-1])
         proj.mkdir()
         (proj / "GNUmakefile").write_text("all:\n\t@true\n", encoding="utf-8")
 
-        # 1. Neither compiledb nor bear installed -> clean error
+        # 1. Neither compiledb nor bear installed -> zero-dep scanner generates compile_commands.json
+        (proj / "main.cpp").write_text("int main() { return 0; }\n", encoding="utf-8")
         res_none = run_cli(["-S", str(proj)], cwd=self.root, env=make_env(self.fake_bin))
-        self.assertNotEqual(res_none.returncode, 0)
-        self.assertNotIn("Traceback", res_none.stderr)
+        self.assertEqual(res_none.returncode, 0, res_none.stderr)
+        cdb_scan = json.loads((proj / "compile_commands.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["file"] for e in cdb_scan], [str(proj / "main.cpp")])
+        (proj / "compile_commands.json").unlink()
 
         # 2. bear-only: writes empty [] when up to date -> exits non-zero with make -B hint
         log = self.root / "bear.log"
@@ -629,13 +663,45 @@ Path("compile_commands.json").write_text(json.dumps([{{"directory": ".", "comman
         self.assertEqual(res_cdb.returncode, 0, res_cdb.stderr)
         self.assertIn("-n", json.loads(cdb_log.read_text(encoding="utf-8")))
 
-    def test_no_build_system_exits_cleanly(self) -> None:
+    def test_no_build_system_with_sources_uses_scanner_and_empty_dir_exits_cleanly(self) -> None:
         empty = self.root / "empty"
         empty.mkdir()
         (empty / ".git").mkdir()
         res = run_cli([], cwd=empty, env=make_env(self.fake_bin))
         self.assertNotEqual(res.returncode, 0)
         self.assertNotIn("Traceback", res.stderr)
+
+        plain = self.root / "plain_cpp"
+        (plain / "include").mkdir(parents=True)
+        (plain / "src").mkdir(parents=True)
+        (plain / ".git").mkdir()
+        (plain / "include" / "a.h").write_text("#pragma once\nint a();\n", encoding="utf-8")
+        (plain / "src" / "a.cpp").write_text('#include "a.h"\nint a() { return 1; }\n', encoding="utf-8")
+        res2 = run_cli([], cwd=plain / "src", env=make_env(self.fake_bin))
+        self.assertEqual(res2.returncode, 0, res2.stderr)
+        cdb = json.loads((plain / "compile_commands.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["file"] for e in cdb], [str(plain / "src" / "a.cpp")])
+        self.assertIn(f"-I{plain / 'include'}", cdb[0]["arguments"])
+
+    def test_mixed_bazel_and_cmake_falls_back_to_cmake_when_bazel_missing(self) -> None:
+        repo = self.root / "mixed_fallback"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "MODULE.bazel").write_text("", encoding="utf-8")
+        (repo / "CMakeLists.txt").write_text("", encoding="utf-8")
+        write_executable(
+            self.fake_bin / "cmake",
+            f"""#!{os.sys.executable}
+import sys
+from pathlib import Path
+argv = sys.argv[1:]
+b = Path(argv[argv.index("-B") + 1])
+b.mkdir(parents=True, exist_ok=True)
+(b / "compile_commands.json").write_text("[]")
+""",
+        )
+        res = run_cli([], cwd=repo, env=make_env(self.fake_bin))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue((repo / "build" / "compile_commands.json").is_file())
 
     def test_cs_symlink_works_across_shells(self) -> None:
         cs_bin = REPO_ROOT / "tools" / ".local" / "bin" / "cs"

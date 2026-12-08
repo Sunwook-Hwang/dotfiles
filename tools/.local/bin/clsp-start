@@ -12,6 +12,10 @@ from pathlib import Path
 
 BAZEL_MARKERS = ("MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE")
 BUILD_FILES = ("BUILD.bazel", "BUILD")
+CPP_EXTS = (".cc", ".cpp", ".cxx", ".cu", ".mm")
+C_EXTS = (".c", ".m")
+SOURCE_EXTS = CPP_EXTS + C_EXTS
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "dist", "third_party"}
 
 
 def find_git_root(start: Path) -> Path | None:
@@ -43,36 +47,52 @@ def find_highest(start: Path, name: str, stop: Path | None) -> Path | None:
     return found
 
 
+def tool_available(kind: str) -> bool:
+    if kind == "bazel":
+        return bool(shutil.which("bazel") or shutil.which("bazelisk"))
+    if kind == "cmake":
+        return bool(shutil.which("cmake"))
+    if kind == "meson":
+        return bool(shutil.which("meson"))
+    if kind == "make":
+        return bool(shutil.which("compiledb") or shutil.which("bear"))
+    return True
+
+
 def detect_project(start: Path, source_override: str | None) -> tuple[str, Path]:
     if source_override:
         src = Path(source_override).resolve()
-        if (src / "CMakeLists.txt").is_file():
-            return "cmake", src
-        if (src / "meson.build").is_file():
-            return "meson", src
-        if any((src / m).is_file() for m in BAZEL_MARKERS):
-            return "bazel", src
-        if (src / "Makefile").is_file() or (src / "GNUmakefile").is_file():
-            return "make", src
+        for kind, cond in (
+            ("cmake", (src / "CMakeLists.txt").is_file()),
+            ("meson", (src / "meson.build").is_file()),
+            ("bazel", any((src / m).is_file() for m in BAZEL_MARKERS)),
+            ("make", (src / "Makefile").is_file() or (src / "GNUmakefile").is_file()),
+        ):
+            if cond:
+                return (kind if tool_available(kind) else "scan"), src
         sys.exit(f"clsp-start: no supported build file in {src}")
 
     git_root = find_git_root(start)
+    candidates: list[tuple[str, Path]] = []
     bazel_root = find_upward(start, BAZEL_MARKERS, git_root)
     if bazel_root:
-        return "bazel", bazel_root
+        candidates.append(("bazel", bazel_root))
     cmake_root = find_highest(start, "CMakeLists.txt", git_root)
     if cmake_root:
-        return "cmake", cmake_root
+        candidates.append(("cmake", cmake_root))
     meson_root = find_highest(start, "meson.build", git_root)
     if meson_root:
-        return "meson", meson_root
+        candidates.append(("meson", meson_root))
     make_root = find_upward(start, ("Makefile", "GNUmakefile"), git_root)
     if make_root:
-        return "make", make_root
-    sys.exit(
-        f"clsp-start: no Bazel, CMake, Meson, or Make project found from {start}\n"
-        "Tip: pass -S <dir> if CMakeLists.txt lives in a subdirectory."
-    )
+        candidates.append(("make", make_root))
+
+    for kind, root in candidates:
+        if tool_available(kind):
+            return kind, root
+    if candidates:
+        return "scan", candidates[0][1]
+    return "scan", (git_root or start)
 
 
 def run_capture(cmd: list[str], cwd: Path) -> str:
@@ -425,6 +445,92 @@ def run_make(src: Path, args: argparse.Namespace) -> Path:
     return out
 
 
+def collect_scan_includes(root: Path) -> list[str]:
+    dirs: list[str] = []
+    seen: set[str] = set()
+
+    def add(p: Path) -> None:
+        if p.is_dir():
+            s = str(p.resolve())
+            if s not in seen:
+                seen.add(s)
+                dirs.append(s)
+
+    add(root)
+    for sub in ("include", "inc", "src", "bazel-bin"):
+        add(root / sub)
+    tp = root / "third_party"
+    if tp.is_dir():
+        for child in sorted(tp.iterdir()):
+            if child.is_dir():
+                add(child / "include")
+                add(child)
+    bazel_ext = root / f"bazel-{root.name}" / "external"
+    if bazel_ext.is_dir():
+        for child in sorted(bazel_ext.iterdir()):
+            if child.is_dir():
+                add(child / "include")
+                add(child)
+    return dirs
+
+
+def collect_scan_sources(start: Path, file_path: Path | None) -> list[Path]:
+    if file_path and file_path.is_file() and file_path.suffix.lower() in SOURCE_EXTS:
+        return [file_path.resolve()]
+    scan_dir = file_path.parent if file_path else start
+    sources: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(scan_dir):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in SKIP_DIRS
+            and not d.startswith(("build", "cmake-build-", "bazel-"))
+            and not d.startswith(".")
+        )
+        for name in sorted(filenames):
+            if os.path.splitext(name)[1].lower() in SOURCE_EXTS:
+                sources.append(Path(dirpath, name).resolve())
+    return sources
+
+
+def run_scan(root: Path, start: Path, file_path: Path | None, args: argparse.Namespace) -> Path:
+    sources = collect_scan_sources(start, file_path)
+    if not sources:
+        sys.exit(f"clsp-start [scan]: no C/C++ source files found under {start}")
+
+    inc_dirs = collect_scan_includes(root)
+    inc_flags = [f"-I{d}" for d in inc_dirs]
+    cxx = shutil.which("clang++") or shutil.which("g++") or "clang++"
+    cc = shutil.which("clang") or shutil.which("gcc") or "clang"
+    root_str = str(root)
+
+    new_entries: dict[str, dict] = {}
+    for src in sources:
+        src_str = str(src)
+        is_c = src.suffix.lower() in C_EXTS
+        cmd = [cc] if is_c else [cxx, "-std=c++20"]
+        cmd.extend(inc_flags)
+        cmd.extend(["-c", src_str])
+        new_entries[src_str] = {"directory": root_str, "arguments": cmd, "file": src_str}
+
+    out_path = root / "compile_commands.json"
+    merged: dict[str, dict] = {}
+    if not args.fresh and out_path.is_file():
+        try:
+            for item in json.loads(out_path.read_text(encoding="utf-8")):
+                if isinstance(item, dict) and isinstance(item.get("file"), str):
+                    merged[item["file"]] = item
+        except (OSError, json.JSONDecodeError):
+            pass
+    merged.update(new_entries)
+    write_json_atomic(out_path, list(merged.values()))
+    print(
+        f"clsp-start [scan]: no build tool in PATH; generated {len(new_entries)} entries ({len(inc_dirs)} include dirs) -> {out_path}",
+        file=sys.stderr,
+    )
+    return out_path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="clsp-start",
@@ -472,8 +578,10 @@ def main() -> None:
         run_cmake(root, args)
     elif kind == "meson":
         run_meson(root, args)
-    else:
+    elif kind == "make":
         run_make(root, args)
+    else:
+        run_scan(root, start, file_path, args)
 
 
 if __name__ == "__main__":
