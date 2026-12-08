@@ -370,8 +370,19 @@ for runtime in "${runtimes[@]}"; do
       rm -rf "$old_simplifier"
     fi
     # Codex has no plugin update command; its remote marketplace copy is kept.
-    plugins=$("$CODEX_BIN" plugin list --json)
+    # Disable remote_plugin when listing so Codex does not download the ~130 MB remote catalog.
+    if ! plugins=$("$CODEX_BIN" plugin list --disable remote_plugin --json 2>/dev/null) || [[ -z "$plugins" ]]; then
+      plugins=$("$CODEX_BIN" plugin list --json)
+    fi
     superpowers=$(installed_plugins superpowers <<<"$plugins")
+    if [[ -z "$superpowers" ]]; then
+      for cached_superpowers in "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/*/superpowers; do
+        if [[ -d "$cached_superpowers" ]]; then
+          superpowers="$cached_superpowers"
+          break
+        fi
+      done
+    fi
     if [[ -n "$superpowers" ]]; then
       echo "Codex Superpowers already installed; preserving it."
     elif output=$("$CODEX_BIN" plugin add "$SUPERPOWERS_CODEX_PLUGIN" 2>&1); then
