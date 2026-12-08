@@ -7,7 +7,17 @@ local shared = require("state")
 vim.filetype.add({ extension = { v = "verilog", vh = "verilog", sv = "systemverilog", svh = "systemverilog" } })
 local tsserver = shared.resolve_tool("tsserver")
 local servers = {
-	{ cmd = { "clangd" }, ft = { "c", "cpp", "objc", "objcpp", "cuda" } },
+	{
+		cmd = {
+			"clangd",
+			"--background-index",
+			"--completion-style=detailed",
+			"--header-insertion=never",
+			"--function-arg-placeholders=0",
+			"--query-driver=/usr/bin/g++,/usr/bin/gcc,/usr/bin/clang++,/usr/bin/clang,/opt/homebrew/bin/g++*,/opt/homebrew/bin/gcc*,/usr/local/bin/g++*,/usr/local/bin/gcc*",
+		},
+		ft = { "c", "cpp", "objc", "objcpp", "cuda" },
+	},
 	{ cmd = { "mlir-lsp-server" }, ft = { "mlir" } },
 	{ cmd = { "starpls", "server" }, ft = { "bzl" } },
 	{ cmd = { "buf", "lsp", "serve" }, ft = { "proto" } },

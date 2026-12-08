@@ -1,0 +1,480 @@
+#!/usr/bin/env python3
+"""Generate compile_commands.json for C/C++ projects (Bazel, CMake, Meson, Make)."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+BAZEL_MARKERS = ("MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE")
+BUILD_FILES = ("BUILD.bazel", "BUILD")
+
+
+def find_git_root(start: Path) -> Path | None:
+    cur = start.resolve()
+    for p in (cur, *cur.parents):
+        if (p / ".git").exists():
+            return p
+    return None
+
+
+def find_upward(start: Path, names: tuple[str, ...], stop: Path | None) -> Path | None:
+    cur = start.resolve()
+    for p in (cur, *cur.parents):
+        if any((p / name).is_file() for name in names):
+            return p
+        if stop is not None and p == stop:
+            break
+    return None
+
+
+def find_highest(start: Path, name: str, stop: Path | None) -> Path | None:
+    cur = start.resolve()
+    found = None
+    for p in (cur, *cur.parents):
+        if (p / name).is_file():
+            found = p
+        if stop is not None and p == stop:
+            break
+    return found
+
+
+def detect_project(start: Path, source_override: str | None) -> tuple[str, Path]:
+    if source_override:
+        src = Path(source_override).resolve()
+        if (src / "CMakeLists.txt").is_file():
+            return "cmake", src
+        if (src / "meson.build").is_file():
+            return "meson", src
+        if any((src / m).is_file() for m in BAZEL_MARKERS):
+            return "bazel", src
+        if (src / "Makefile").is_file() or (src / "GNUmakefile").is_file():
+            return "make", src
+        sys.exit(f"clsp-start: no supported build file in {src}")
+
+    git_root = find_git_root(start)
+    bazel_root = find_upward(start, BAZEL_MARKERS, git_root)
+    if bazel_root:
+        return "bazel", bazel_root
+    cmake_root = find_highest(start, "CMakeLists.txt", git_root)
+    if cmake_root:
+        return "cmake", cmake_root
+    meson_root = find_highest(start, "meson.build", git_root)
+    if meson_root:
+        return "meson", meson_root
+    make_root = find_upward(start, ("Makefile", "GNUmakefile"), git_root)
+    if make_root:
+        return "make", make_root
+    sys.exit(
+        f"clsp-start: no Bazel, CMake, Meson, or Make project found from {start}\n"
+        "Tip: pass -S <dir> if CMakeLists.txt lives in a subdirectory."
+    )
+
+
+def run_capture(cmd: list[str], cwd: Path) -> str:
+    proc = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr)
+        sys.exit(proc.returncode)
+    return proc.stdout.strip()
+
+
+def run_stream(cmd: list[str], cwd: Path) -> None:
+    proc = subprocess.run(cmd, cwd=cwd)
+    if proc.returncode != 0:
+        sys.exit(proc.returncode)
+
+
+def build_bazel_expr(targets: list[str]) -> str:
+    pos = [t for t in targets if not t.startswith("-")]
+    neg = [t[1:] for t in targets if t.startswith("-") and len(t) > 1]
+    if not pos:
+        pos = ["//..."]
+    expr = " + ".join(pos)
+    if neg:
+        expr += " - " + " - ".join(neg)
+    return expr
+
+
+def resolve_bazel_targets(
+    ws: Path,
+    start: Path,
+    file_path: Path | None,
+    explicit: list[str],
+    bazel: str,
+    recursive: bool = False,
+) -> tuple[list[str], str | None]:
+    if explicit:
+        return explicit, None
+    if file_path and file_path.is_file():
+        pkg_dir = find_upward(file_path.parent, BUILD_FILES, ws)
+        if pkg_dir is not None:
+            rel_pkg = "" if pkg_dir == ws else pkg_dir.relative_to(ws).as_posix()
+            pkg_label = f"//{rel_pkg}"
+            rel_file = file_path.relative_to(pkg_dir).as_posix()
+            query = f'kind("cc_.*", rdeps({pkg_label}:all, "{pkg_label}:{rel_file}", 1))'
+            proc = subprocess.run(
+                [bazel, "query", "--noannounce_rc", query],
+                cwd=ws,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            targets = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+            if proc.returncode == 0 and targets:
+                return targets, f"{pkg_label}:all"
+            return [f"{pkg_label}:all"], None
+
+    cur = (file_path.parent if file_path else start).resolve()
+    try:
+        rel_dir = cur.relative_to(ws.resolve()).as_posix()
+    except ValueError:
+        rel_dir = "."
+    if rel_dir in ("", "."):
+        print("clsp-start: querying whole Bazel workspace (//...); pass a target like //pkg/... to scope.", file=sys.stderr)
+        return ["//..."], None
+    if not recursive and any((cur / name).is_file() for name in BUILD_FILES):
+        return [f"//{rel_dir}:all"], None
+    return [f"//{rel_dir}/..."], None
+
+
+def macos_xcode_paths() -> tuple[str, str]:
+    if sys.platform != "darwin":
+        return "", ""
+    sdk = ""
+    dev = ""
+    for cmd, slot in ((["xcrun", "--show-sdk-path"], "sdk"), (["xcode-select", "-p"], "dev")):
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        if proc.returncode == 0:
+            if slot == "sdk":
+                sdk = proc.stdout.strip()
+            else:
+                dev = proc.stdout.strip()
+    return sdk, dev
+
+
+def resolve_bazel_src(src: str, ws: str, execroot: str, output_base: str) -> str:
+    if os.path.isabs(src):
+        return os.path.normpath(src)
+    if src.startswith("external/"):
+        return os.path.normpath(os.path.join(output_base, src))
+    if src.startswith("bazel-out/"):
+        return os.path.normpath(os.path.join(execroot, src))
+    return os.path.normpath(os.path.join(ws, src))
+
+
+def rewrite_bazel_args(raw: list[str], src: str, ws: str, execroot: str, output_base: str, sdk: str, dev: str) -> list[str]:
+    def subst(tok: str) -> str:
+        tok = tok.replace("__BAZEL_EXECUTION_ROOT__", execroot)
+        if sdk:
+            tok = tok.replace("__BAZEL_XCODE_SDKROOT__", sdk)
+        if dev:
+            tok = tok.replace("__BAZEL_XCODE_DEVELOPER_DIR__", dev)
+        return tok
+
+    def rewrite_path(p: str) -> str:
+        if p == ".":
+            return ws
+        if p.startswith("external/"):
+            return os.path.join(output_base, p)
+        if p.startswith("bazel-out/"):
+            return os.path.join(execroot, p)
+        return p
+
+    args: list[str] = []
+    extra_src_includes: list[str] = []
+    seen_extra: set[str] = set()
+
+    def note_virtual_include(orig: str) -> None:
+        if "/_virtual_includes/" not in orig:
+            return
+        candidates: list[str] = []
+        if "/external/" in orig:
+            after_ext = orig.split("/external/", 1)[1]
+            before_virt = after_ext.split("/_virtual_includes/", 1)[0]
+            repo = after_ext.split("/", 1)[0]
+            candidates.append(os.path.join(output_base, "external", before_virt))
+            candidates.append(os.path.join(output_base, "external", repo, "src"))
+        elif "/bin/" in orig:
+            after_bin = orig.split("/bin/", 1)[1]
+            before_virt = after_bin.split("/_virtual_includes/", 1)[0]
+            candidates.append(os.path.join(ws, before_virt))
+        for candidate in candidates:
+            if candidate not in seen_extra and os.path.isdir(candidate):
+                seen_extra.add(candidate)
+                extra_src_includes.extend(["-isystem", candidate])
+
+    i = 0
+    while i < len(raw):
+        tok = raw[i]
+        if i == 0 and ("wrapped_clang" in tok or "cc_wrapper" in tok):
+            args.append("clang" if src.endswith(".c") else "clang++")
+            i += 1
+            continue
+        tok = subst(tok)
+        if tok == "-c" and i + 1 < len(raw):
+            args.append(tok)
+            args.append(resolve_bazel_src(subst(raw[i + 1]), ws, execroot, output_base))
+            i += 2
+            continue
+        if tok in ("-I", "-iquote", "-isystem", "-include") and i + 1 < len(raw):
+            nxt = subst(raw[i + 1])
+            note_virtual_include(nxt)
+            args.append(tok)
+            args.append(rewrite_path(nxt))
+            i += 2
+            continue
+        for pref in ("-I", "-iquote", "-isystem"):
+            if tok.startswith(pref) and len(tok) > len(pref):
+                val = tok[len(pref) :]
+                note_virtual_include(val)
+                tok = pref + rewrite_path(val)
+                break
+        args.append(tok)
+        i += 1
+    if extra_src_includes:
+        # Insert before -c so clangd treats them as system include fallbacks for unbuilt _virtual_includes.
+        c_idx = args.index("-c") if "-c" in args else len(args)
+        args[c_idx:c_idx] = extra_src_includes
+    return args
+
+
+def write_json_atomic(path: Path, data: object) -> None:
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".compile_commands.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def bazel_info_map(bazel: str, ws: Path) -> dict[str, str]:
+    out = run_capture([bazel, "info", "--noannounce_rc"], ws)
+    info: dict[str, str] = {}
+    for line in out.splitlines():
+        if ": " in line:
+            k, v = line.split(": ", 1)
+            info[k.strip()] = v.strip()
+    return info
+
+
+def query_bazel_entries(
+    bazel: str,
+    ws: Path,
+    expr: str,
+    execroot: str,
+    output_base: str,
+    sdk: str,
+    dev: str,
+    extra: list[str],
+) -> tuple[dict[str, dict], int]:
+    aquery_cmd = [
+        bazel,
+        "aquery",
+        "--noannounce_rc",
+        "--keep_going",
+        "--include_artifacts=false",
+        f'mnemonic("CppCompile", {expr})',
+        "--output=jsonproto",
+        *extra,
+    ]
+    proc = subprocess.run(aquery_cmd, cwd=ws, stdout=subprocess.PIPE, text=True)
+    try:
+        data = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except json.JSONDecodeError:
+        return {}, proc.returncode or 1
+
+    ws_str = str(ws)
+    entries: dict[str, dict] = {}
+    is_exec_entry: dict[str, bool] = {}
+    for action in data.get("actions", []):
+        if action.get("mnemonic") != "CppCompile":
+            continue
+        raw = action.get("arguments", [])
+        src = None
+        out_obj = ""
+        for idx, tok in enumerate(raw):
+            if tok == "-c" and idx + 1 < len(raw):
+                src = raw[idx + 1]
+            elif tok == "-o" and idx + 1 < len(raw):
+                out_obj = raw[idx + 1]
+        if not src:
+            continue
+        rewritten = rewrite_bazel_args(raw, src, ws_str, execroot, output_base, sdk, dev)
+        abs_src = resolve_bazel_src(src, ws_str, execroot, output_base)
+        exec_cfg = "-exec-" in out_obj
+        # Prefer target configuration over host/exec configuration for the same source file.
+        if abs_src in entries and not is_exec_entry[abs_src] and exec_cfg:
+            continue
+        entries[abs_src] = {
+            "directory": ws_str,
+            "arguments": rewritten,
+            "file": abs_src,
+        }
+        is_exec_entry[abs_src] = exec_cfg
+    return entries, proc.returncode
+
+
+def run_bazel(ws: Path, start: Path, file_path: Path | None, args: argparse.Namespace) -> Path:
+    bazel = shutil.which("bazel") or shutil.which("bazelisk")
+    if not bazel:
+        sys.exit("clsp-start: bazel/bazelisk not found in PATH")
+
+    targets, fallback_pkg = resolve_bazel_targets(ws, start, file_path, args.targets, bazel, recursive=args.recursive)
+    expr = build_bazel_expr(targets)
+    print(f"clsp-start [bazel]: aquery {expr}", file=sys.stderr)
+
+    info = bazel_info_map(bazel, ws)
+    execroot = info.get("execution_root", "")
+    output_base = info.get("output_base", "")
+    if not execroot or not output_base:
+        sys.exit("clsp-start [bazel]: 'bazel info' did not return execution_root/output_base")
+    sdk, dev = macos_xcode_paths()
+
+    new_entries, rc = query_bazel_entries(bazel, ws, expr, execroot, output_base, sdk, dev, args.extra)
+    if not new_entries and fallback_pkg:
+        print(f"clsp-start [bazel]: no CppCompile actions for {expr}; retrying {fallback_pkg}", file=sys.stderr)
+        new_entries, rc = query_bazel_entries(bazel, ws, fallback_pkg, execroot, output_base, sdk, dev, args.extra)
+
+    if rc != 0 and not new_entries:
+        sys.exit(rc)
+    if rc != 0:
+        print("clsp-start [bazel]: skipped failing unrelated targets (--keep_going)", file=sys.stderr)
+    if not new_entries:
+        sys.exit(f"clsp-start [bazel]: no CppCompile actions found for {expr}")
+
+    out_path = ws / "compile_commands.json"
+    merged: dict[str, dict] = {}
+    if not args.fresh and out_path.is_file():
+        try:
+            for item in json.loads(out_path.read_text(encoding="utf-8")):
+                if isinstance(item, dict) and isinstance(item.get("file"), str):
+                    merged[item["file"]] = item
+        except (OSError, json.JSONDecodeError):
+            pass
+    merged.update(new_entries)
+    write_json_atomic(out_path, list(merged.values()))
+    print(f"clsp-start [bazel]: wrote {len(new_entries)} updated ({len(merged)} total) entries -> {out_path}", file=sys.stderr)
+    return out_path
+
+
+def run_cmake(src: Path, args: argparse.Namespace) -> Path:
+    cmake = shutil.which("cmake")
+    if not cmake:
+        sys.exit("clsp-start: cmake not found in PATH")
+    build_dir = Path(args.build).resolve() if args.build else (src / "build")
+    cmd = [cmake, "-S", str(src), "-B", str(build_dir), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", *args.extra]
+    print(f"clsp-start [cmake]: {' '.join(cmd)}", file=sys.stderr)
+    run_stream(cmd, src)
+    out = build_dir / "compile_commands.json"
+    if not out.is_file():
+        sys.exit(f"clsp-start [cmake]: expected {out} was not created")
+    print(f"clsp-start [cmake]: ready -> {out}", file=sys.stderr)
+    return out
+
+
+def run_meson(src: Path, args: argparse.Namespace) -> Path:
+    meson = shutil.which("meson")
+    if not meson:
+        sys.exit("clsp-start: meson not found in PATH")
+    build_dir = Path(args.build).resolve() if args.build else (src / "build")
+    cmd = [meson, "setup", str(build_dir), *args.extra]
+    if (build_dir / "meson-private" / "coredata.dat").is_file():
+        cmd.insert(2, "--reconfigure")
+    print(f"clsp-start [meson]: {' '.join(cmd)}", file=sys.stderr)
+    run_stream(cmd, src)
+    out = build_dir / "compile_commands.json"
+    if not out.is_file():
+        sys.exit(f"clsp-start [meson]: expected {out} was not created")
+    print(f"clsp-start [meson]: ready -> {out}", file=sys.stderr)
+    return out
+
+
+def run_make(src: Path, args: argparse.Namespace) -> Path:
+    compiledb = shutil.which("compiledb")
+    bear = shutil.which("bear")
+    out = src / "compile_commands.json"
+    make_cmd = args.extra or ["make", "-j"]
+    if compiledb:
+        cmd = [compiledb, *make_cmd, "-n"] if "-n" not in make_cmd else [compiledb, *make_cmd]
+    elif bear:
+        bear_flags = ["--append"] if out.is_file() else []
+        cmd = [bear, *bear_flags, "--", *make_cmd]
+    else:
+        sys.exit("clsp-start: Make project needs 'compiledb' or 'bear' in PATH")
+    print(f"clsp-start [make]: {' '.join(cmd)}", file=sys.stderr)
+    run_stream(cmd, src)
+    try:
+        entries = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else []
+    except (OSError, json.JSONDecodeError):
+        entries = []
+    if not entries:
+        sys.exit("clsp-start [make]: nothing was compiled (already up to date?). Run: clsp-start -- make -B -j")
+    print(f"clsp-start [make]: ready ({len(entries)} entries) -> {out}", file=sys.stderr)
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="clsp-start",
+        description="Generate compile_commands.json automatically for Bazel, CMake, Meson, or Make projects.",
+    )
+    parser.add_argument("targets", nargs="*", help="Optional Bazel target(s), e.g. //xla/hlo/ir:all")
+    parser.add_argument("--file", help="Source file path (scopes Bazel package/target or locates CMakeLists.txt)")
+    parser.add_argument("-S", "--source", help="Explicit source directory (e.g. subdirectory containing CMakeLists.txt)")
+    parser.add_argument("-B", "--build", help="Explicit build directory for CMake/Meson (default: <src>/build)")
+    parser.add_argument("-r", "--recursive", action="store_true", help="Include subdirectories recursively (Bazel //pkg/...)")
+    parser.add_argument("--fresh", action="store_true", help="Overwrite compile_commands.json instead of merging (Bazel)")
+
+    argv = sys.argv[1:]
+    if "--" in argv:
+        idx = argv.index("--")
+        own_argv, extra = argv[:idx], argv[idx + 1 :]
+    else:
+        own_argv, extra = argv, []
+    # Pull out Bazel exclusion targets (-//..., -@...) before argparse mistakes them for CLI flags.
+    cleaned_argv: list[str] = []
+    neg_targets: list[str] = []
+    skip_next = False
+    for tok in own_argv:
+        if skip_next:
+            cleaned_argv.append(tok)
+            skip_next = False
+        elif tok in ("--file", "-S", "--source", "-B", "--build"):
+            cleaned_argv.append(tok)
+            skip_next = True
+        elif tok.startswith(("-//", "-@")):
+            neg_targets.append(tok)
+        else:
+            cleaned_argv.append(tok)
+    args = parser.parse_args(cleaned_argv)
+    args.targets.extend(neg_targets)
+    args.extra = extra
+
+    file_path = Path(args.file).resolve() if args.file else None
+    start = file_path.parent if file_path else Path.cwd().resolve()
+    kind, root = detect_project(start, args.source)
+
+    if kind == "bazel":
+        run_bazel(root, start, file_path, args)
+    elif kind == "cmake":
+        run_cmake(root, args)
+    elif kind == "meson":
+        run_meson(root, args)
+    else:
+        run_make(root, args)
+
+
+if __name__ == "__main__":
+    main()

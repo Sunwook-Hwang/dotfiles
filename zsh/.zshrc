@@ -2,6 +2,7 @@ export LANG='en_US.UTF-8'
 export LANGUAGE='en_US.UTF-8'
 export LC_ALL='en_US.UTF-8'
 export TERM=xterm-256color
+export CMAKE_EXPORT_COMPILE_COMMANDS=1
 
 export ZSH=$HOME/.oh-my-zsh
 export PATH=/opt/homebrew/bin:$PATH
@@ -21,6 +22,7 @@ fi
 unset _herdr_sync_t
 
 alias lg='lazygit'
+alias cs='clsp-start'
 
 alias hd='herdr'
 # Resolve the checkout through the .zshrc symlink, even before tools are restowed.
