@@ -30,7 +30,8 @@ Write plain **Confluence Storage Format XHTML** body fragments saved as `.xhtml`
      - **`experiment`**: `문제 상황·목적` (never use the word `가설`), `실험 조건`, `결과`, `분석`, `결론·후속 조치` (move `결론` right after `문제 상황·목적` when conclusion-first fits or is requested). Verify every Delta `(exp - base) / base * 100`, units, and `N=` sample size.
      - **`result`**: `개요`, `주요 변경사항`, `검증 결과`, `이슈·후속 조치`.
 2. **Gather facts & visuals**: inspect commits, logs, CSV/JSON, and view any user-provided screenshots before writing; place `<ac:image ac:width="720" ac:alt="설명"><ri:attachment ri:filename="basename.png"/></ac:image>` (basename only, never local `<img src="...">`) under the section it supports.
-3. **Tables & Plots (only when bullets cannot carry the comparison/trend)**:
+3. **Tables & Plots (back numbers with a plot)**:
+   - **Prefer a plot as evidence**: when a section reports measured numbers (comparisons, before/after, trends, distributions), add a plot of the underlying data under that section rather than stating the numbers in prose alone; keep the bullet with the key number and let the plot show it. Skip only for a single isolated value or when the user says no plots.
    - **Plots**: draw with plain **matplotlib (`pyplot`) defaults**: line/bar/scatter, axis labels with units, legend only for multiple series, light grid at most. No seaborn themes, gradients, shadows, 3D, annotations, or dashboard styling. Save `<name>.png` (dpi 150) and the script `<name>.py` beside the report, run it (`uv run --with matplotlib python <name>.py` if matplotlib is missing), then attach via `<ri:attachment>` (see [references/templates.md](./references/templates.md)).
    - **User's choices win**: follow any requested chart type, size, colors, labels, axis range, or style exactly, and apply later requests by editing `<name>.py` and re-running it rather than redrawing from scratch.
    - Use the Confluence **Chart macro** only when the user asks for it.

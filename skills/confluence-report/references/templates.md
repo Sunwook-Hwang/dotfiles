@@ -134,7 +134,7 @@ Reports use bullets by default. Add a table when several numbers need side-by-si
 
 ---
 
-## Optional: Plot (matplotlib, default when a trend or multi-series comparison needs a figure)
+## Plot (matplotlib; recommended whenever a section reports measured numbers)
 
 Plain `pyplot` defaults; keep the script next to the PNG so later edits re-run it. Korean labels need a Korean font (e.g. `plt.rcParams["font.family"] = "AppleGothic"` on macOS); otherwise use English labels.
 
