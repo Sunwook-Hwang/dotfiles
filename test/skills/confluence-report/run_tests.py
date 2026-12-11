@@ -46,6 +46,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check("preview renders open task ☐", "&#9744;" in preview_html and "배포 확인" in preview_html)
     check("preview flags missing attachment", "[Missing local attachment: bench.png]" in preview_html)
 
+    # 1b. Present attachment is embedded inline so editor webviews (VS Code) that block file:// still show it
+    (tdir / "bench.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    preview_html = convert_fragment(valid_weekly)
+    check("preview embeds attachment as data URI", 'src="data:image/png;base64,iVBORw0KGgo=' in preview_html, preview_html[-300:])
+    check("preview has no file:// image", "file://" not in preview_html)
+
     # 2. &nbsp; must fail with XML entity hint
     nbsp_file = tdir / "nbsp.xhtml"
     nbsp_file.write_text("<p>hello&nbsp;world</p>", encoding="utf-8")
@@ -74,4 +80,4 @@ with tempfile.TemporaryDirectory() as tmp:
 if failures:
     print("FAIL:\n  " + "\n  ".join(failures), file=sys.stderr)
     sys.exit(1)
-print("OK: confluence-report validator + preview tests (5 cases)")
+print("OK: confluence-report validator + preview tests (6 cases)")

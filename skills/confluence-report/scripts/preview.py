@@ -2,7 +2,9 @@
 """Render a Confluence Storage Format .xhtml fragment as a temporary local HTML preview."""
 
 import argparse
+import base64
 import html
+import mimetypes
 import os
 import subprocess
 import sys
@@ -54,7 +56,10 @@ def convert_fragment(xhtml_path: Path) -> str:
                 local = base_dir / fname
                 if local.is_file():
                     w_attr = f' width="{html.escape(width)}"' if width else ""
-                    return f'<img src="{local.as_uri()}" alt="{html.escape(alt)}"{w_attr}/>'
+                    # Inline the bytes: editor webviews (VS Code) block file:// images.
+                    mime = mimetypes.guess_type(local.name)[0] or "application/octet-stream"
+                    data = base64.b64encode(local.read_bytes()).decode("ascii")
+                    return f'<img src="data:{mime};base64,{data}" alt="{html.escape(alt)}"{w_attr}/>'
                 return f'<span class="missing-img">[Missing local attachment: {html.escape(fname)}]</span>'
             if url is not None:
                 src = url.attrib.get(f"{{{RI_NS}}}value", "")

@@ -136,24 +136,36 @@ Reports use bullets by default. Add a table when several numbers need side-by-si
 
 ## Plot (matplotlib; recommended whenever a section reports measured numbers)
 
-Plain `pyplot` defaults; keep the script next to the PNG so later edits re-run it. Korean labels need a Korean font (e.g. `plt.rcParams["font.family"] = "AppleGothic"` on macOS); otherwise use English labels.
+Academic paper-figure style; keep the script next to the PNG so later edits re-run it. For Korean labels set a Korean font instead of serif (e.g. `"font.family": "AppleGothic"` on macOS).
 
 ```python
 import matplotlib.pyplot as plt
 
+plt.rcParams.update({
+    "font.family": "serif", "font.size": 10,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "xtick.direction": "in", "ytick.direction": "in",
+})
+
 sizes = ["Small", "Medium", "Large"]
-base, exp = [120, 240, 420], [90, 150, 140]
+base, base_sd = [120, 240, 420], [8, 15, 22]
+exp, exp_sd = [90, 150, 140], [6, 10, 9]
 x = range(len(sizes))
 
-fig, ax = plt.subplots(figsize=(6, 3.5))
-ax.bar([i - 0.2 for i in x], base, width=0.4, label="Baseline")
-ax.bar([i + 0.2 for i in x], exp, width=0.4, label="Experiment")
+fig, ax = plt.subplots(figsize=(4.5, 3))
+ax.bar([i - 0.2 for i in x], base, 0.4, yerr=base_sd, capsize=3,
+       color="0.35", edgecolor="black", label="Baseline")
+ax.bar([i + 0.2 for i in x], exp, 0.4, yerr=exp_sd, capsize=3,
+       color="white", edgecolor="black", hatch="//", label="Experiment")
 ax.set_xticks(list(x), sizes)
+ax.set_xlabel("Input size")
 ax.set_ylabel("P95 latency (ms)")
-ax.legend()
+ax.legend(frameon=False)
 fig.tight_layout()
-fig.savefig("latency-comparison.png", dpi=150)
+fig.savefig("latency-comparison.png", dpi=200)
 ```
+
+Caption below the image: `그림 1. 입력 크기별 P95 Latency (평균 ± 표준편차, N=5)`. For a trend, use `ax.plot(x, y, marker="o", color="black")` with a second series as `marker="s", linestyle="--"`.
 
 Attach it with the **Attached Image** snippet below.
 
