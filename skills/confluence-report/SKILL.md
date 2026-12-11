@@ -18,7 +18,7 @@ Write the report as **Markdown** (`.md`, the source the user keeps in their repo
   - Bad: `캐싱 아키텍처를 체계적으로 도입하여 전반적인 응답 성능을 획기적으로 개선하였습니다.`
   - Good: `Redis 캐시 적용으로 P95 응답시간 420ms → 140ms (-66.7%) 단축했습니다.`
 - **Language & tone**: default Korean in polite declarative form (`~했습니다`, `~입니다`, `~합니다`); table cells and metrics may stay as bare nouns/numbers. Empty sections get one line (`없음`).
-- **Markdown source, generated XHTML**: the `.md` is the only file to write or edit; the `.xhtml` is always regenerated from it by `scripts/md_to_xhtml.py` ([md2conf](https://github.com/hunyadi/md2conf) `--local`) and never hand-edited. Use plain Markdown: `#`–`###` headings, `-` bullets (nest with **4 spaces**), `1.` lists, `- [ ]` / `- [x]` tasks, pipe tables, fenced code with a language, `**bold**`, `` `code` ``, and images `![그림 N. 설명](basename.png)` (the alt text becomes the Confluence caption).
+- **Markdown source, generated XHTML**: the `.md` is the only file to write or edit; the `.xhtml` is always regenerated from it by `scripts/md_to_xhtml.py` ([md2conf](https://github.com/hunyadi/md2conf) `--local`) and never hand-edited. Use plain Markdown: `#`–`###` headings, `-` bullets (nest with 2–4 spaces; the converter normalizes it), `1.` lists, `- [ ]` / `- [x]` tasks, pipe tables, fenced code with a language, `**bold**`, `` `code` ``, and images `![그림 N. 설명](basename.png)` (the alt text becomes the Confluence caption).
 - **No decorative macros** (`toc`, `info`, `note`, `warning`, `status`, `expand`) unless explicitly requested or already used in a user-provided template; then put the macro's storage XML in a ```` ```csf ```` code block (single XML node, strict XML). Never leak secrets or local paths.
 
 ## Workflow
