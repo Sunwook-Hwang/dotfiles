@@ -32,8 +32,9 @@ Write plain **Confluence Storage Format XHTML** body fragments saved as `.xhtml`
 2. **Gather facts & visuals**: inspect commits, logs, CSV/JSON, and view any user-provided screenshots before writing; place `<ac:image ac:width="720" ac:alt="설명"><ri:attachment ri:filename="basename.png"/></ac:image>` (basename only, never local `<img src="...">`) under the section it supports.
 3. **Tables & Charts (only when bullets cannot carry the comparison/trend)**:
    - Use Confluence's built-in **Chart macro** (`bar` or `line`, muted template colors) wrapping the data table. Never generate matplotlib/PNG/SVG fallback chart images — even if the macro does not render locally, the table inside still shows the data.
-4. **Write** `./<YYYY-MM-DD>-<type>-report.xhtml` (unless another path is specified).
-5. **Validate (required)** and **preview (optional)**:
+4. **Humanize Korean prose (required)**: before writing XHTML, run the `humanize-korean` skill (Claude Code: `humanize-korean:humanize-korean`; Codex/Antigravity: `humanize-korean`) on the drafted Korean prose — headings, bullets, and sentence-form table cells as plain text, not XHTML. It must not change numbers, units, dates, code, identifiers, file names, `[TBD]`, or the polite `~했습니다` form; revert any edit that does. Skip only if the report has no Korean prose or the skill is not installed (say so in the reply).
+5. **Write** `./<YYYY-MM-DD>-<type>-report.xhtml` (unless another path is specified).
+6. **Validate (required)** and **preview (optional)**:
    ```bash
    python3 "<skill_dir>/scripts/validate_xhtml.py" "<output.xhtml>"
    python3 "<skill_dir>/scripts/preview.py" "<output.xhtml>"
