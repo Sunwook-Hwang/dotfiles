@@ -34,6 +34,7 @@ img { max-width: 100%; height: auto; border: 1px solid #EBECF0; border-radius: 3
 .missing-img { display: inline-block; padding: 8px 12px; border: 1px dashed #DE350B; color: #DE350B; background: #FFEBE6; }
 ul.todo { list-style: none; padding-left: 4px; }
 ul.todo li { margin: 6px 0; }
+.caption { color: #6B778C; font-size: 13px; font-style: italic; margin: 4px 0 16px; }
 .chart-note { color: #6B778C; font-size: 12px; margin: 12px 0 0; }
 """
 
@@ -59,7 +60,9 @@ def convert_fragment(xhtml_path: Path) -> str:
                     # Inline the bytes: editor webviews (VS Code) block file:// images.
                     mime = mimetypes.guess_type(local.name)[0] or "application/octet-stream"
                     data = base64.b64encode(local.read_bytes()).decode("ascii")
-                    return f'<img src="data:{mime};base64,{data}" alt="{html.escape(alt)}"{w_attr}/>'
+                    caption = elem.findtext(f"{{{AC_NS}}}caption", "").strip()
+                    cap_html = f'<p class="caption">{html.escape(caption)}</p>' if caption else ""
+                    return f'<img src="data:{mime};base64,{data}" alt="{html.escape(alt)}"{w_attr}/>{cap_html}'
                 return f'<span class="missing-img">[Missing local attachment: {html.escape(fname)}]</span>'
             if url is not None:
                 src = url.attrib.get(f"{{{RI_NS}}}value", "")

@@ -1,6 +1,6 @@
 # Confluence Storage Format XHTML Templates (Plain)
 
-All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) and use tables and plots only where they help (see Optional sections).
+These show the **XHTML that `scripts/md_to_xhtml.py` should produce**; write the report in Markdown with the same headings and sections. All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) and use tables and plots only where they help (see Optional sections).
 
 ---
 
@@ -165,9 +165,8 @@ fig.tight_layout()
 fig.savefig("latency-comparison.png", dpi=200)
 ```
 
-Caption below the image: `그림 1. 입력 크기별 P95 Latency (평균 ± 표준편차, N=5)`. For a trend, use `ax.plot(x, y, marker="o", color="black")` with a second series as `marker="s", linestyle="--"`.
+Reference it in the Markdown as `![그림 1. 입력 크기별 P95 Latency (평균 ± 표준편차, N=5)](latency-comparison.png)`; the alt text becomes the caption. For a trend, use `ax.plot(x, y, marker="o", color="black")` with a second series as `marker="s", linestyle="--"`.
 
-Attach it with the **Attached Image** snippet below.
 
 ---
 
@@ -222,16 +221,22 @@ For a trend over time, change `type` to `line`.
 
 ### Attached Image (Local screenshot or graph uploaded to the Confluence page)
 
+Markdown (image file in the same folder as the `.md`):
+
+```markdown
+![그림 1. Baseline 대비 Latency 비교](latency-comparison.png)
+```
+
+Generated XHTML (wide images are capped at 720 px; the alt text becomes the caption):
+
 ```xml
-<p><ac:image ac:width="720" ac:alt="Baseline 대비 Latency 비교 그래프"><ri:attachment ri:filename="latency-comparison.png"/></ac:image></p>
-<p><em>그림 1. Baseline 대비 Latency 비교</em></p>
+<ac:image ac:align="center" ac:layout="center" ac:original-width="900" ac:original-height="600" ac:custom-width="true" ac:width="720" ac:alt="그림 1. Baseline 대비 Latency 비교"><ri:attachment ri:filename="latency-comparison.png"/><ac:caption>그림 1. Baseline 대비 Latency 비교</ac:caption></ac:image>
 ```
 
 ### External Image URL
 
-```xml
-<p><ac:image ac:width="720" ac:alt="아키텍처 다이어그램"><ri:url ri:value="https://example.com/diagram.png"/></ac:image></p>
-<p><em>그림 1. 아키텍처 다이어그램</em></p>
+```markdown
+![그림 1. 아키텍처 다이어그램](https://example.com/diagram.png)
 ```
 
 ---
