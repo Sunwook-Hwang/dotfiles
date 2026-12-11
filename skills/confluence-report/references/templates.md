@@ -1,6 +1,6 @@
 # Confluence Storage Format XHTML Templates (Plain)
 
-All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) and use tables and charts only where they help (see Optional sections).
+All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) and use tables and plots only where they help (see Optional sections).
 
 ---
 
@@ -134,7 +134,32 @@ Reports use bullets by default. Add a table when several numbers need side-by-si
 
 ---
 
-## Optional: Chart (only when a trend or multi-series comparison needs it; Confluence built-in Chart macro)
+## Optional: Plot (matplotlib, default when a trend or multi-series comparison needs a figure)
+
+Plain `pyplot` defaults; keep the script next to the PNG so later edits re-run it. Korean labels need a Korean font (e.g. `plt.rcParams["font.family"] = "AppleGothic"` on macOS); otherwise use English labels.
+
+```python
+import matplotlib.pyplot as plt
+
+sizes = ["Small", "Medium", "Large"]
+base, exp = [120, 240, 420], [90, 150, 140]
+x = range(len(sizes))
+
+fig, ax = plt.subplots(figsize=(6, 3.5))
+ax.bar([i - 0.2 for i in x], base, width=0.4, label="Baseline")
+ax.bar([i + 0.2 for i in x], exp, width=0.4, label="Experiment")
+ax.set_xticks(list(x), sizes)
+ax.set_ylabel("P95 latency (ms)")
+ax.legend()
+fig.tight_layout()
+fig.savefig("latency-comparison.png", dpi=150)
+```
+
+Attach it with the **Attached Image** snippet below.
+
+---
+
+## Optional: Chart (Confluence built-in Chart macro, only when the user asks for it)
 
 Confluence renders the chart from the table inside the macro. First header row = categories (x-axis); each following row = one series. Keep `colors` muted.
 

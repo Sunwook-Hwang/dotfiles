@@ -30,8 +30,10 @@ Write plain **Confluence Storage Format XHTML** body fragments saved as `.xhtml`
      - **`experiment`**: `문제 상황·목적` (never use the word `가설`), `실험 조건`, `결과`, `분석`, `결론·후속 조치` (move `결론` right after `문제 상황·목적` when conclusion-first fits or is requested). Verify every Delta `(exp - base) / base * 100`, units, and `N=` sample size.
      - **`result`**: `개요`, `주요 변경사항`, `검증 결과`, `이슈·후속 조치`.
 2. **Gather facts & visuals**: inspect commits, logs, CSV/JSON, and view any user-provided screenshots before writing; place `<ac:image ac:width="720" ac:alt="설명"><ri:attachment ri:filename="basename.png"/></ac:image>` (basename only, never local `<img src="...">`) under the section it supports.
-3. **Tables & Charts (only when bullets cannot carry the comparison/trend)**:
-   - Use Confluence's built-in **Chart macro** (`bar` or `line`, muted template colors) wrapping the data table. Never generate matplotlib/PNG/SVG fallback chart images — even if the macro does not render locally, the table inside still shows the data.
+3. **Tables & Plots (only when bullets cannot carry the comparison/trend)**:
+   - **Plots**: draw with plain **matplotlib (`pyplot`) defaults**: line/bar/scatter, axis labels with units, legend only for multiple series, light grid at most. No seaborn themes, gradients, shadows, 3D, annotations, or dashboard styling. Save `<name>.png` (dpi 150) and the script `<name>.py` beside the report, run it (`uv run --with matplotlib python <name>.py` if matplotlib is missing), then attach via `<ri:attachment>` (see [references/templates.md](./references/templates.md)).
+   - **User's choices win**: follow any requested chart type, size, colors, labels, axis range, or style exactly, and apply later requests by editing `<name>.py` and re-running it rather than redrawing from scratch.
+   - Use the Confluence **Chart macro** only when the user asks for it.
 4. **Humanize Korean prose (required)**: before writing XHTML, run the `humanize-korean` skill (Claude Code: `humanize-korean:humanize-korean`; Codex/Antigravity: `humanize-korean`) on the drafted Korean prose — headings, bullets, and sentence-form table cells as plain text, not XHTML. It must not change numbers, units, dates, code, identifiers, file names, `[TBD]`, or the polite `~했습니다` form; revert any edit that does. Skip only if the report has no Korean prose or the skill is not installed (say so in the reply).
 5. **Write** `./<YYYY-MM-DD>-<type>-report.xhtml` (unless another path is specified).
 6. **Validate (required)** and **preview (optional)**:
