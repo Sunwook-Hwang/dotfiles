@@ -30,12 +30,15 @@ Write plain **Confluence Storage Format XHTML** body fragments saved as `.xhtml`
      - **`experiment`**: `문제 상황·목적` (never use the word `가설`), `실험 조건`, `결과`, `분석`, `결론·후속 조치` (move `결론` right after `문제 상황·목적` when conclusion-first fits or is requested). Verify every Delta `(exp - base) / base * 100`, units, and `N=` sample size.
      - **`result`**: `개요`, `주요 변경사항`, `검증 결과`, `이슈·후속 조치`.
 2. **Gather facts & visuals**: inspect commits, logs, CSV/JSON, and view any user-provided screenshots before writing; place `<ac:image ac:width="720" ac:alt="설명"><ri:attachment ri:filename="basename.png"/></ac:image>` (basename only, never local `<img src="...">`) under the section it supports.
-3. **Tables & Plots (back numbers with a plot)**:
-   - **Prefer a plot as evidence**: when a section reports measured numbers (comparisons, before/after, trends, distributions), add a plot of the underlying data under that section rather than stating the numbers in prose alone; keep the bullet with the key number and let the plot show it. Skip only for a single isolated value or when the user says no plots.
-   - **Plots**: draw **academic (paper-figure) style with matplotlib (`pyplot`)**: line/bar/scatter only; serif font, no top/right spines, inward ticks; grayscale or colorblind-safe colors plus distinct markers/hatches so it reads in black and white; axis labels with units, bars start at 0; error bars (std or 95% CI) when runs repeat; no in-figure title — the caption `그림 N. ...` below carries it, with conditions and `N=`. No seaborn themes, gradients, shadows, 3D, or dashboard styling. Save `<name>.png` (dpi 150) and the script `<name>.py` beside the report, run it (`uv run --with matplotlib python <name>.py` if matplotlib is missing), then attach via `<ri:attachment>` (see [references/templates.md](./references/templates.md)).
+3. **Plots as evidence (required)**:
+   - **One figure per piece of evidence**: every claim backed by measured data (comparison, before/after, trend, distribution, breakdown) gets its own figure drawn from the raw data, placed right under the bullet it supports. Keep the key number in the bullet; it must match the plotted data exactly. A table alone does not count as evidence. Skip only for a single value with nothing to compare, or when the user says no plots.
+   - **Plots**: draw **academic (paper-figure) style with matplotlib (`pyplot`)**: line/bar/scatter only; serif font, no top/right spines, inward ticks; grayscale or colorblind-safe colors plus distinct markers/hatches so it reads in black and white; axis labels with units, bars start at 0; error bars (std or 95% CI) when runs repeat; no in-figure title — the caption `그림 N. ...` below carries it (what is shown, conditions, `N=`, what the error bars mean, data source). No seaborn themes, gradients, shadows, 3D, or dashboard styling.
+   - **Consistent across the report**: every figure uses the same `rcParams` block and size from [references/templates.md](./references/templates.md), and figures are numbered in order (`그림 1`, `그림 2`, ...). Save `<name>.png` (dpi 200) and the script `<name>.py` beside the report, run it (`uv run --with matplotlib python <name>.py` if matplotlib is missing), then attach via `<ri:attachment>` (see [references/templates.md](./references/templates.md)).
    - **User's choices win**: follow any requested chart type, size, colors, labels, axis range, or style exactly, and apply later requests by editing `<name>.py` and re-running it rather than redrawing from scratch.
    - Use the Confluence **Chart macro** only when the user asks for it.
-4. **Humanize Korean prose (required)**: before writing XHTML, run the `humanize-korean` skill (Claude Code: `humanize-korean:humanize-korean`; Codex/Antigravity: `humanize-korean`) on the drafted Korean prose — headings, bullets, and sentence-form table cells as plain text, not XHTML. It must not change numbers, units, dates, code, identifiers, file names, `[TBD]`, or the polite `~했습니다` form; revert any edit that does. Skip only if the report has no Korean prose or the skill is not installed (say so in the reply).
+4. **Humanize Korean prose (required)**: once facts and figures are final and before writing XHTML, run the `humanize-korean` skill (Claude Code: `humanize-korean:humanize-korean`; Codex/Antigravity: `humanize-korean`) **through its own workflow** — not a quick rewrite of your own — on **all** the Korean prose in one pass: headings, bullets, figure captions, and sentence-form table cells as plain text, not XHTML.
+   - **Check the result line by line against the draft**: numbers, units, dates, code, identifiers, file names, figure references (`그림 N`), `[TBD]`, and the polite `~했습니다` form must be unchanged; revert any edit that changes them.
+   - Skip only if the report has no Korean prose or the skill is not installed, and say so in the reply.
 5. **Write** `./<YYYY-MM-DD>-<type>-report.xhtml` (unless another path is specified).
 6. **Validate (required)** and **preview (optional)**:
    ```bash
@@ -47,15 +50,16 @@ Write plain **Confluence Storage Format XHTML** body fragments saved as `.xhtml`
 ## Companion Skills (Optional)
 
 - **OPTIONAL COMPANION (`what-did-i-get-done`):** If installed AND the source is git history (user points to a repo or asks to summarize commits), run `what-did-i-get-done` per repo/period first, then supplement from tags, benchmarks, and commit bodies. Skip when the user provides notes directly.
-- **OPTIONAL COMPANION (`unslop`):** If installed, run it on prose only; keep numbers and XHTML untouched.
+- **OPTIONAL COMPANION (`unslop`):** If installed, run it on non-Korean prose only (Korean prose goes through `humanize-korean`); keep numbers and XHTML untouched.
 
 ## Output
 
 Reply concisely with:
 1. Saved `.xhtml` path.
-2. Any `[TBD]` fields needing user input.
-3. Exact attachment filenames to drag-and-drop into Confluence (if `<ri:attachment>` was used).
-4. Reminder: paste via **편집 → `<>` (Source Editor)**.
+2. Figures: `그림 N` → `<name>.png` / `<name>.py`, and whether `humanize-korean` ran (or why it was skipped).
+3. Any `[TBD]` fields needing user input.
+4. Exact attachment filenames to drag-and-drop into Confluence (if `<ri:attachment>` was used).
+5. Reminder: paste via **편집 → `<>` (Source Editor)**.
 
 ## Check
 
