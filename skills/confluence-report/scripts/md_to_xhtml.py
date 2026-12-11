@@ -2,7 +2,6 @@
 """Convert a Markdown report to Confluence Storage Format XHTML with md2conf, then validate it."""
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
@@ -19,40 +18,6 @@ MD2CONF_ARGS = [
     "--no-heading-anchors",
     "--layout-image-max-width", "720",
 ]
-
-
-LIST_ITEM = re.compile(r"^( *)([-*+]|\d+[.)])(\s+)")
-FENCE = re.compile(r"^\s*(```|~~~)")
-
-
-def normalize_list_indent(text: str) -> str:
-    """Re-indent nested list items to 4 spaces per level.
-
-    md2conf (Python-Markdown) nests only at 4 spaces, while CommonMark and WYSIWYG editors
-    save 2- or 3-space nesting, which md2conf would flatten.
-    """
-    out: list[str] = []
-    levels: list[int] = []  # source indent of each open list level
-    in_fence = False
-    for line in text.splitlines(keepends=True):
-        if FENCE.match(line):
-            in_fence = not in_fence
-        if in_fence or FENCE.match(line):
-            out.append(line)
-            continue
-        item = LIST_ITEM.match(line)
-        if item:
-            indent = len(item.group(1))
-            while levels and levels[-1] > indent:
-                levels.pop()
-            if not levels or levels[-1] < indent:
-                levels.append(indent)
-            out.append(" " * (4 * (len(levels) - 1)) + line.lstrip(" "))
-            continue
-        if line.strip() and not line.startswith(" "):
-            levels = []
-        out.append(line)
-    return "".join(out)
 
 
 def md2conf_command() -> list[str]:
@@ -73,22 +38,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     out_path = Path(args.out).resolve() if args.out else md_path.with_suffix(".xhtml")
 
-    # Convert a normalized copy beside the source so relative image paths still resolve.
-    work_md = md_path.with_name(f".{md_path.stem}.md2conf.md")
-    work_csf = work_md.with_suffix(".csf")
-    try:
-        work_md.write_text(normalize_list_indent(md_path.read_text(encoding="utf-8")), encoding="utf-8")
-        result = subprocess.run(
-            [*md2conf_command(), *MD2CONF_ARGS, str(work_md)],
-            cwd=md_path.parent, capture_output=True, text=True,
-        )
-        if result.returncode != 0 or not work_csf.is_file():
-            print(f"FAIL: md2conf could not convert {md_path}\n{result.stderr.strip()}", file=sys.stderr)
-            return 1
-        work_csf.replace(out_path)
-    finally:
-        work_md.unlink(missing_ok=True)
-        work_csf.unlink(missing_ok=True)
+    result = subprocess.run(
+        [*md2conf_command(), *MD2CONF_ARGS, str(md_path)],
+        cwd=md_path.parent, capture_output=True, text=True,
+    )
+    csf_path = md_path.with_suffix(".csf")
+    if result.returncode != 0 or not csf_path.is_file():
+        print(f"FAIL: md2conf could not convert {md_path}\n{result.stderr.strip()}", file=sys.stderr)
+        return 1
+    csf_path.replace(out_path)
 
     errors, warnings = validate(out_path)
     for msg in warnings:

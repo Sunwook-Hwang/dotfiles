@@ -123,22 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
         check(f"md converts {label}", frag in xhtml, xhtml)
     check("preview shows image caption", "그림 1. P95 비교 (N=5)</p>" in convert_fragment(out))
 
-    # 7. 2-/3-space nesting (CommonMark, and what WYSIWYG editors save) still nests
-    md2 = tdir / "nest.md"
-    md2.write_text(
-        "* 상위\n  * 하위\n    * 하위의 하위\n* 다음\n\n1. 첫째\n   1. 첫째의 하위\n\n```text\n  * 코드 안\n```\n",
-        encoding="utf-8",
-    )
-    nest_source = md2.read_text(encoding="utf-8")
-    check("nested md converter exits 0", md_main([str(md2)]) == 0)
-    nest = md2.with_suffix(".xhtml").read_text(encoding="utf-8") if md2.with_suffix(".xhtml").is_file() else ""
-    check("2-space nesting kept", "<p>상위</p><ul><li><p>하위</p><ul><li><p>하위의 하위</p></li></ul></li></ul></li>" in nest, nest)
-    check("3-space ordered nesting kept", "<p>첫째</p><ol" in nest and "첫째의 하위" in nest.split("<p>첫째</p>")[-1], nest)
-    check("code block indentation untouched", "  * 코드 안" in nest, nest)
-    check("nested md source unchanged", md2.read_text(encoding="utf-8") == nest_source)
-    check("no temp files left", sorted(p.name for p in tdir.glob("*nest*")) == ["nest.md", "nest.xhtml"], str(list(tdir.iterdir())))
-
 if failures:
     print("FAIL:\n  " + "\n  ".join(failures), file=sys.stderr)
     sys.exit(1)
-print("OK: confluence-report validator + preview tests (8 cases)")
+print("OK: confluence-report validator + preview tests (7 cases)")
