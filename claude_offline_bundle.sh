@@ -20,7 +20,7 @@ esac
 
 CURDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-PLUGINS=(superpowers pstack compound-engineering code-simplifier)
+PLUGINS=(superpowers pstack compound-engineering code-simplifier humanize-korean)
 name=claude-skills-offline
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -68,6 +68,7 @@ description optimization step requires the Claude CLI.
 | [Superpowers](https://github.com/obra/superpowers) | Official Codex / Claude plugin marketplaces (preserving marketplace and enabled state); full skill collection in `~/.gemini/config/skills/` for Antigravity |
 | [pstack](https://github.com/michael-denyer/pstack-claude) | Poteto's skill stack, ported from Cursor; native Codex / Claude Code plugin from the `pstack-claude` marketplace; native Antigravity plugin installed with `agy plugin install` from a fresh clone |
 | [Code Simplifier](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier) | Official Claude plugin; for Codex and Antigravity the installer downloads the plugin's agent file and installs it as a skill of the same name |
+| [im-not-ai (Humanize KR)](https://github.com/epoko77-ai/im-not-ai) | Korean AI-text humanizer; native Claude Code plugin `humanize-korean@im-not-ai` (skills, subagents, commands); upstream's Codex skill `humanize-korean` for Codex and Antigravity |
 
 The old `gsd-build/get-shit-done` repository redirects to GSD Core, and
 `get-shit-done-cc` is deprecated. The installer uses the maintained successor.

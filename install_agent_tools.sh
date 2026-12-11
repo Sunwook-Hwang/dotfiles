@@ -438,6 +438,9 @@ for runtime in "${runtimes[@]}"; do
     "$CLAUDE_BIN" plugin marketplace add "$PSTACK_REPOSITORY" --scope user
     "$CLAUDE_BIN" plugin marketplace update pstack-claude
     claude_plugin pstack "$PSTACK_PLUGIN"
+    "$CLAUDE_BIN" plugin marketplace add "$IM_NOT_AI_REPOSITORY" --scope user
+    "$CLAUDE_BIN" plugin marketplace update im-not-ai
+    claude_plugin humanize-korean "$IM_NOT_AI_CLAUDE_PLUGIN"
   fi
 done
 # Skill links whose target was removed only add errors to the skill list.

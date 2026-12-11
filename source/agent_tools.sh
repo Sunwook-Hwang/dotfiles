@@ -16,6 +16,7 @@ AGENT_SKILLS=(
   "using-superpowers antigravity https://github.com/obra/superpowers/tree/main/skills *"
   "ce-compound antigravity https://github.com/EveryInc/compound-engineering-plugin/tree/main/skills *"
   "code-simplifier codex,antigravity https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-simplifier/agents/code-simplifier.md"
+  "humanize-korean codex,antigravity https://github.com/epoko77-ai/im-not-ai/tree/main/codex/skills/humanize-korean"
 )
 COMPOUND_REPOSITORY=EveryInc/compound-engineering-plugin
 PSTACK_REPOSITORY=michael-denyer/pstack-claude
@@ -25,6 +26,8 @@ GSD_PACKAGE=@opengsd/gsd-core@latest
 SUPERPOWERS_CODEX_PLUGIN=superpowers@openai-curated-remote
 SUPERPOWERS_CLAUDE_PLUGIN=superpowers@claude-plugins-official
 CODE_SIMPLIFIER_CLAUDE_PLUGIN=code-simplifier@claude-plugins-official
+IM_NOT_AI_REPOSITORY=epoko77-ai/im-not-ai
+IM_NOT_AI_CLAUDE_PLUGIN=humanize-korean@im-not-ai
 
 antigravity_config_dir() {
   local candidate
