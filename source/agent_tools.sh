@@ -28,6 +28,8 @@ SUPERPOWERS_CLAUDE_PLUGIN=superpowers@claude-plugins-official
 CODE_SIMPLIFIER_CLAUDE_PLUGIN=code-simplifier@claude-plugins-official
 IM_NOT_AI_REPOSITORY=epoko77-ai/im-not-ai
 IM_NOT_AI_CLAUDE_PLUGIN=humanize-korean@im-not-ai
+TOKEN_ECONOMIZER_REPOSITORY=microsoft/TokenEconomizer
+TOKEN_ECONOMIZER_PLUGIN=tokeneconomizer@tokeneconomizer
 
 antigravity_config_dir() {
   local candidate

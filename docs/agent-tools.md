@@ -13,7 +13,7 @@ To install them separately, or after Linux setup:
 ```
 
 This is an online installation. Installing for Codex or Claude Code requires
-Node.js 24+, npm/npx, Git, and the selected agent's CLI. Both OS setup scripts
+Node.js 24+, npm/npx, Git, Python 3, and the selected agent's CLI. Both OS setup scripts
 install the native Claude Code CLI when missing; `update` also updates a native
 installation. The agent installer
 includes `~/.local/bin` in PATH, so a newly installed CLI is available immediately.
@@ -51,8 +51,8 @@ Superpowers, Compound Engineering, Code Simplifier, and Herdr in
 `~/.gemini/config/skills/`, the pstack plugin, plus GSD Core via
 `--antigravity --global`. Use
 `--antigravity` to install these explicitly, including when using only the VS
-Code extension. This requires Node.js 24 or newer (for GSD Core), npm/npx, and
-Git. Start a new chat to pick up the skills. You can combine this flag with
+Code extension. This requires Node.js 24 or newer (for GSD Core), npm/npx,
+Git, and Python 3. Start a new chat to pick up the skills. You can combine this flag with
 `--codex` or `--claude`.
 
 Anthropic's `skill-creator` can create skills in Antigravity, though its
@@ -69,6 +69,17 @@ description optimization step requires the Claude CLI.
 | [pstack](https://github.com/michael-denyer/pstack-claude) | Poteto's skill stack, ported from Cursor; native Codex / Claude Code plugin from the `pstack-claude` marketplace; native Antigravity plugin installed with `agy plugin install` from a fresh clone |
 | [Code Simplifier](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier) | Official Claude plugin; for Codex and Antigravity the installer downloads the plugin's agent file and installs it as a skill of the same name |
 | [im-not-ai (Humanize KR)](https://github.com/epoko77-ai/im-not-ai) | Korean AI-text humanizer; native Claude Code plugin `humanize-korean@im-not-ai` (skills, subagents, commands); upstream's Codex skill `humanize-korean` for Codex and Antigravity |
+| [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) | Cuts agent cost per repository; native plugin for Codex, Claude Code and Antigravity, installed from upstream's self-contained build in `.source/.generated/tokeneconomizer` |
+
+TokenEconomizer needs Python 3.10 or newer and runs through hooks. Codex asks
+you to approve them (**Hooks need review**) at its next start. In Claude Code,
+run `/tokeneconomizer:toolprune refresh-catalog` once, and again after Claude
+Code updates. Its tool pruning is on by default and writes deny rules for tools
+a project never uses to that project's `.claude/settings.local.json` or
+`.codex/config.toml`; `/tokeneconomizer:toolprune restore` undoes them, and
+`~/.tokeneconomizer/bin/te config set toolprune=off --global` turns it off
+everywhere. On Antigravity only its learned facts are available, and they are
+off until you set `microskills=envfacts`.
 
 The old `gsd-build/get-shit-done` repository redirects to GSD Core, and
 `get-shit-done-cc` is deprecated. The installer uses the maintained successor.
@@ -93,7 +104,8 @@ existing Codex Superpowers copy is kept as it is. If the curated catalog require
 sign-in, the installer gets Superpowers from its author's public Git marketplace
 (`obra/superpowers`, plugin ID `superpowers@superpowers-dev`). Compound Engineering
 and pstack are reinstalled for Codex only when their marketplace has a new
-commit. The Antigravity pstack plugin is reinstalled only when upstream has a new commit.
+commit. The Antigravity pstack plugin is reinstalled only when upstream has a new commit,
+and so is TokenEconomizer for Codex and Antigravity; Claude Code reads it from the built folder.
 GSD is reinstalled only when npm has a newer release than the installed one.
 Code Simplifier follows the official Claude marketplace version, as a plugin for
 Claude Code and as a skill converted from the same agent file for Codex and Antigravity.

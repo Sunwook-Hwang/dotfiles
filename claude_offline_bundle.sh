@@ -20,7 +20,7 @@ esac
 
 CURDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-PLUGINS=(superpowers pstack compound-engineering code-simplifier humanize-korean)
+PLUGINS=(superpowers pstack compound-engineering code-simplifier humanize-korean tokeneconomizer)
 name=claude-skills-offline
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -64,11 +64,15 @@ done
 
 for plugin in "${PLUGINS[@]}"; do
   dir="$CLAUDE_DIR/plugins/cache/$(plugin_dir "$plugin")"
+  # Claude Code reads this one from the built folder; its cache copy goes stale after an upstream update.
+  [[ "$plugin" != tokeneconomizer ]] || dir="$CURDIR/.source/.generated/tokeneconomizer/tokeneconomizer"
   [[ ! -e "$root/skills/$plugin" ]] || { echo "A skill is already named $plugin" >&2; exit 1; }
   cp -R "$dir" "$root/skills/$plugin"
   rm -rf "$root/skills/$plugin/.git" "$root/skills/$plugin/.in_use"
   echo "Bundled plugin $plugin ${dir##*/}"
 done
+# Compiled Python files record this machine's paths.
+find "$root/skills" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 cp -R "$CLAUDE_DIR/gsd-core" "$root/gsd-core"
 # GSD skills spawn these agents by name.

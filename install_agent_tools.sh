@@ -92,7 +92,7 @@ if "$install_antigravity"; then
   install_guidance antigravity "$CURDIR/antigravity/.gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 fi
 
-for executable in node npm npx git; do
+for executable in node npm npx git python3; do
   command -v "$executable" >/dev/null 2>&1 || { echo "Required command not found: $executable" >&2; exit 1; }
 done
 
@@ -258,6 +258,54 @@ install_antigravity_pstack() {
   echo "Start a new Antigravity chat to load the installed skills."
 }
 
+# Builds upstream's self-contained TokenEconomizer plugin, a marketplace all three runtimes install from,
+# into .source/.generated/tokeneconomizer. The plugin in the repository itself links to code outside its folder.
+build_token_economizer() {
+  local repo_dir="$SOURCE_DIR/tokeneconomizer"
+  token_economizer_dir="$SOURCE_DIR/.generated/tokeneconomizer"
+  token_economizer_commit=$(git ls-remote "https://github.com/$TOKEN_ECONOMIZER_REPOSITORY" HEAD | cut -f1)
+  [[ -n "$token_economizer_commit" ]] || { echo "Could not read the latest commit of $TOKEN_ECONOMIZER_REPOSITORY." >&2; exit 1; }
+  if [[ -d "$token_economizer_dir/tokeneconomizer" &&
+    "$(cat "$skills_state/tokeneconomizer" 2>/dev/null)" == "$token_economizer_commit" ]]; then
+    echo "TokenEconomizer is already up to date."
+    return
+  fi
+  if [[ -d "$repo_dir/.git" ]]; then
+    git -C "$repo_dir" fetch --depth 1 --quiet origin HEAD
+    git -C "$repo_dir" reset --hard --quiet FETCH_HEAD
+  else
+    rm -rf "$repo_dir"
+    git clone --quiet --depth 1 "https://github.com/$TOKEN_ECONOMIZER_REPOSITORY.git" "$repo_dir"
+  fi
+  python3 "$repo_dir/scripts/build_plugin.py" --out "$token_economizer_dir"
+  mkdir -p "$skills_state"
+  printf '%s\n' "$token_economizer_commit" >"$skills_state/tokeneconomizer"
+}
+
+# Codex and Antigravity copy the plugin, and its version stays the same between commits, so they
+# reinstall it when upstream has a new commit. Claude Code reads it from the built folder.
+token_economizer_outdated() {
+  [[ "$(cat "$skills_state/$1/tokeneconomizer-plugin" 2>/dev/null)" != "$token_economizer_commit" ]]
+}
+
+token_economizer_synced() {
+  mkdir -p "$skills_state/$1"
+  printf '%s\n' "$token_economizer_commit" >"$skills_state/$1/tokeneconomizer-plugin"
+}
+
+install_antigravity_token_economizer() {
+  if ! command -v agy >/dev/null 2>&1; then
+    echo "Warning: agy CLI not found; skipping TokenEconomizer plugin install for Antigravity." >&2
+    return 0
+  fi
+  if [[ -d "$HOME/.gemini/config/plugins/tokeneconomizer" ]] && ! token_economizer_outdated antigravity; then
+    echo "TokenEconomizer plugin is already up to date."
+    return
+  fi
+  agy plugin install "$token_economizer_dir/tokeneconomizer"
+  token_economizer_synced antigravity
+}
+
 install_awesome_design_md() {
   local dest="$SOURCE_DIR/awesome-design-md"
   local commit
@@ -320,6 +368,8 @@ if "$install_antigravity" && ! "$install_codex" && ! "$install_claude"; then
   clean_broken_skill_links "$HOME/.gemini/config/skills"
   install_gsd --antigravity
   install_antigravity_pstack
+  build_token_economizer
+  install_antigravity_token_economizer
   install_awesome_design_md
   link_local_skills "$CURDIR" "$HOME"
   exit 0
@@ -334,6 +384,7 @@ done
 
 if "$install_antigravity"; then skill_agents+=(antigravity); fi
 install_skills "${skill_agents[@]}"
+build_token_economizer
 
 # Prints the installed plugin IDs named $1 from a plugin list JSON on stdin.
 installed_plugins() {
@@ -423,6 +474,11 @@ for runtime in "${runtimes[@]}"; do
       "$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)" != "$before" ]]; then
       "$CODEX_BIN" plugin add "$PSTACK_PLUGIN"
     fi
+    "$CODEX_BIN" plugin marketplace add "$token_economizer_dir"
+    if [[ -z "$(installed_plugins tokeneconomizer <<<"$plugins")" ]] || token_economizer_outdated codex; then
+      "$CODEX_BIN" plugin add "$TOKEN_ECONOMIZER_PLUGIN"
+      token_economizer_synced codex
+    fi
   else
     "$CLAUDE_BIN" plugin marketplace add anthropics/claude-plugins-official --scope user
     "$CLAUDE_BIN" plugin marketplace update claude-plugins-official
@@ -441,6 +497,8 @@ for runtime in "${runtimes[@]}"; do
     "$CLAUDE_BIN" plugin marketplace add "$IM_NOT_AI_REPOSITORY" --scope user
     "$CLAUDE_BIN" plugin marketplace update im-not-ai
     claude_plugin humanize-korean "$IM_NOT_AI_CLAUDE_PLUGIN"
+    "$CLAUDE_BIN" plugin marketplace add "$token_economizer_dir" --scope user
+    claude_plugin tokeneconomizer "$TOKEN_ECONOMIZER_PLUGIN"
   fi
 done
 # Skill links whose target was removed only add errors to the skill list.
@@ -451,6 +509,7 @@ install_gsd "${gsd_runtimes[@]/#/--}"
 
 if "$install_antigravity"; then
   install_antigravity_pstack
+  install_antigravity_token_economizer
 fi
 install_awesome_design_md
 link_local_skills "$CURDIR" "$HOME"
