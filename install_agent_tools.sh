@@ -235,26 +235,34 @@ install_skills() {
   done
 }
 
-install_antigravity_pstack() {
+# Installs the plugin in folder $3 of GitHub repository $2, named $1, for Antigravity.
+install_antigravity_plugin() {
+  local name=$1 repository=$2 subdir=$3 commit checkout
   if ! command -v agy >/dev/null 2>&1; then
-    echo "Warning: agy CLI not found; skipping pstack plugin install for Antigravity." >&2
+    echo "Warning: agy CLI not found; skipping $name plugin install for Antigravity." >&2
     return 0
   fi
   # agy installs plugins only from a local directory, so install from a fresh clone.
-  pstack_commit=$(git ls-remote "https://github.com/$PSTACK_REPOSITORY" HEAD | cut -f1)
-  [[ -n "$pstack_commit" ]] || { echo "Could not read the latest commit of $PSTACK_REPOSITORY." >&2; exit 1; }
-  if [[ -d "$HOME/.gemini/config/plugins/pstack" &&
-    "$(cat "$skills_state/antigravity/pstack-plugin" 2>/dev/null)" == "$pstack_commit" ]]; then
-    echo "pstack plugin is already up to date."
+  commit=$(git ls-remote "https://github.com/$repository" HEAD | cut -f1)
+  [[ -n "$commit" ]] || { echo "Could not read the latest commit of $repository." >&2; exit 1; }
+  if [[ -d "$HOME/.gemini/config/plugins/$name" &&
+    "$(cat "$skills_state/antigravity/$name-plugin" 2>/dev/null)" == "$commit" ]]; then
+    echo "$name plugin is already up to date."
   else
-    local checkout
     checkout=$(mktemp -d)
-    git clone --quiet --depth 1 "https://github.com/$PSTACK_REPOSITORY" "$checkout"
-    agy plugin install "$checkout/plugins/pstack"
+    git clone --quiet --depth 1 "https://github.com/$repository" "$checkout"
+    agy plugin install "$checkout/$subdir"
     rm -rf "$checkout"
     mkdir -p "$skills_state/antigravity"
-    printf '%s\n' "$pstack_commit" >"$skills_state/antigravity/pstack-plugin"
+    printf '%s\n' "$commit" >"$skills_state/antigravity/$name-plugin"
   fi
+}
+
+install_antigravity_plugins() {
+  install_antigravity_plugin pstack "$PSTACK_REPOSITORY" plugins/pstack
+  # agy converts the Claude plugin: it gets the MCP server and skills, not the hooks.
+  install_antigravity_plugin context-mode "$CONTEXT_MODE_REPOSITORY" plugins/claude-code
+  install_antigravity_token_economizer
   echo "Start a new Antigravity chat to load the installed skills."
 }
 
@@ -367,9 +375,8 @@ if "$install_antigravity" && ! "$install_codex" && ! "$install_claude"; then
   install_skills antigravity
   clean_broken_skill_links "$HOME/.gemini/config/skills"
   install_gsd --antigravity
-  install_antigravity_pstack
   build_token_economizer
-  install_antigravity_token_economizer
+  install_antigravity_plugins
   install_awesome_design_md
   link_local_skills "$CURDIR" "$HOME"
   exit 0
@@ -474,6 +481,14 @@ for runtime in "${runtimes[@]}"; do
       "$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)" != "$before" ]]; then
       "$CODEX_BIN" plugin add "$PSTACK_PLUGIN"
     fi
+    snapshot="${CODEX_HOME:-$HOME/.codex}/.tmp/marketplaces/context-mode"
+    before=$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)
+    "$CODEX_BIN" plugin marketplace add "$CONTEXT_MODE_REPOSITORY"
+    "$CODEX_BIN" plugin marketplace upgrade context-mode
+    if [[ -z "$(installed_plugins context-mode <<<"$plugins")" ||
+      "$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)" != "$before" ]]; then
+      "$CODEX_BIN" plugin add "$CONTEXT_MODE_PLUGIN"
+    fi
     "$CODEX_BIN" plugin marketplace add "$token_economizer_dir"
     if [[ -z "$(installed_plugins tokeneconomizer <<<"$plugins")" ]] || token_economizer_outdated codex; then
       "$CODEX_BIN" plugin add "$TOKEN_ECONOMIZER_PLUGIN"
@@ -497,6 +512,9 @@ for runtime in "${runtimes[@]}"; do
     "$CLAUDE_BIN" plugin marketplace add "$IM_NOT_AI_REPOSITORY" --scope user
     "$CLAUDE_BIN" plugin marketplace update im-not-ai
     claude_plugin humanize-korean "$IM_NOT_AI_CLAUDE_PLUGIN"
+    "$CLAUDE_BIN" plugin marketplace add "$CONTEXT_MODE_REPOSITORY" --scope user
+    "$CLAUDE_BIN" plugin marketplace update context-mode
+    claude_plugin context-mode "$CONTEXT_MODE_PLUGIN"
     "$CLAUDE_BIN" plugin marketplace add "$token_economizer_dir" --scope user
     claude_plugin tokeneconomizer "$TOKEN_ECONOMIZER_PLUGIN"
   fi
@@ -508,8 +526,7 @@ if "$install_antigravity"; then gsd_runtimes+=(antigravity); fi
 install_gsd "${gsd_runtimes[@]/#/--}"
 
 if "$install_antigravity"; then
-  install_antigravity_pstack
-  install_antigravity_token_economizer
+  install_antigravity_plugins
 fi
 install_awesome_design_md
 link_local_skills "$CURDIR" "$HOME"

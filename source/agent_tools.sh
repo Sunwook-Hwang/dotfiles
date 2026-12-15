@@ -30,6 +30,8 @@ IM_NOT_AI_REPOSITORY=epoko77-ai/im-not-ai
 IM_NOT_AI_CLAUDE_PLUGIN=humanize-korean@im-not-ai
 TOKEN_ECONOMIZER_REPOSITORY=microsoft/TokenEconomizer
 TOKEN_ECONOMIZER_PLUGIN=tokeneconomizer@tokeneconomizer
+CONTEXT_MODE_REPOSITORY=mksglu/context-mode
+CONTEXT_MODE_PLUGIN=context-mode@context-mode
 
 antigravity_config_dir() {
   local candidate
