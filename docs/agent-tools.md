@@ -5,10 +5,12 @@ after linking the dotfiles. It prepares the Claude Code and Codex CLIs first.
 To install them separately, or after Linux setup:
 
 ```sh
-./install_agent_tools.sh           # Codex and Claude Code tools; also Antigravity when agy or ~/.gemini/{antigravity,config} is present
+./install_agent_tools.sh           # Codex and Claude Code tools; also Antigravity when agy or ~/.gemini/{antigravity,config} is present,
+                                  # and OpenCode when opencode or ~/.config/opencode is present
 ./install_agent_tools.sh --codex   # Codex only
 ./install_agent_tools.sh --claude  # Claude Code only
 ./install_agent_tools.sh --antigravity  # Antigravity tools and skills only
+./install_agent_tools.sh --opencode  # OpenCode plugins, and skills in ~/.agents/skills
 ./install_agent_tools.sh --codex --claude  # Codex and Claude Code
 ```
 
@@ -76,6 +78,15 @@ context-mode needs Node.js 24.15 or newer. Codex asks you to approve its hooks
 at its next start. Upstream does not support Antigravity, which gets the MCP
 server and the `ctx-*` skills without the hooks that steer the agent to them.
 The installer does not run `context-mode setup`, which edits agent settings.
+
+OpenCode reads plain skills from `~/.agents/skills`, the same folder as Codex.
+It does not read Codex or Claude Code plugins, so the installer links the
+OpenCode plugin that Superpowers, Compound Engineering, context-mode,
+TokenEconomizer and pstack each ship into `~/.config/opencode/plugins/`
+(or `$XDG_CONFIG_HOME/opencode/plugins/`), from checkouts in `.source/`. They
+register their own skills and hooks. The pstack plugin needs OpenCode 2, and is
+skipped on 1.x. `opencode.json` is never edited; a plugin it already names is
+not linked, since it would load twice. Restart OpenCode after installing.
 
 TokenEconomizer needs Python 3.10 or newer and runs through hooks. Codex asks
 you to approve them (**Hooks need review**) at its next start. In Claude Code,

@@ -23,6 +23,7 @@ PSTACK_REPOSITORY=michael-denyer/pstack-claude
 PSTACK_PLUGIN=pstack@pstack-claude
 AWESOME_DESIGN_MD_REPOSITORY=VoltAgent/awesome-design-md
 GSD_PACKAGE=@opengsd/gsd-core@latest
+SUPERPOWERS_REPOSITORY=obra/superpowers
 SUPERPOWERS_CODEX_PLUGIN=superpowers@openai-curated-remote
 SUPERPOWERS_CLAUDE_PLUGIN=superpowers@claude-plugins-official
 CODE_SIMPLIFIER_CLAUDE_PLUGIN=code-simplifier@claude-plugins-official

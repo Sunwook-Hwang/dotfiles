@@ -9,11 +9,16 @@ export PATH="$HOME/.local/bin:$HOME/.gemini/bin:$PATH"
 install_codex=false
 install_claude=false
 install_antigravity=false
+install_opencode=false
+opencode_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
 if [[ "$#" -eq 0 ]]; then
   install_codex=true
   install_claude=true
   if command -v agy >/dev/null 2>&1 || [[ -d "$HOME/.gemini/antigravity" || -d "$HOME/.gemini/config" ]]; then
     install_antigravity=true
+  fi
+  if command -v opencode >/dev/null 2>&1 || [[ -d "$opencode_dir" ]]; then
+    install_opencode=true
   fi
 fi
 for option in "$@"; do
@@ -21,7 +26,8 @@ for option in "$@"; do
   --codex) install_codex=true ;;
   --claude) install_claude=true ;;
   --antigravity) install_antigravity=true ;;
-  *) echo "Usage: $0 [--codex] [--claude] [--antigravity]" >&2; exit 1 ;;
+  --opencode) install_opencode=true ;;
+  *) echo "Usage: $0 [--codex] [--claude] [--antigravity] [--opencode]" >&2; exit 1 ;;
   esac
 done
 runtimes=()
@@ -314,6 +320,61 @@ install_antigravity_token_economizer() {
   token_economizer_synced antigravity
 }
 
+# Links a plugin's OpenCode entry file into OpenCode's plugin folder, which OpenCode loads by itself.
+# Usage: link_opencode_plugin NAME ENTRY_FILE
+link_opencode_plugin() {
+  local name=$1 entry=$2 config
+  local link="$opencode_dir/plugins/$name.${entry##*.}"
+  [[ -f "$entry" ]] || { echo "OpenCode entry file of $name not found: $entry" >&2; exit 1; }
+  if [[ -e "$link" && ! -L "$link" ]]; then
+    echo "Warning: $link is not a link; keeping it." >&2
+    return 0
+  fi
+  # A plugin that is also listed in the settings would load twice and run its hooks twice.
+  for config in "$opencode_dir/opencode.json" "$opencode_dir/opencode.jsonc"; do
+    if grep -qsE "\"$name(@[^\"]*)?\"" "$config"; then
+      echo "Warning: $config already names $name; not linking a second copy." >&2
+      rm -f "$link"
+      return 0
+    fi
+  done
+  mkdir -p "$opencode_dir/plugins"
+  ln -sfn "$entry" "$link"
+  echo "Linked OpenCode plugin $name -> $entry"
+}
+
+# Clones or updates GitHub repository $2 in .source/$1.
+sync_source_repository() {
+  local dest="$SOURCE_DIR/$1"
+  if [[ -d "$dest/.git" ]]; then
+    git -C "$dest" fetch --depth 1 --quiet origin HEAD
+    git -C "$dest" reset --hard --quiet FETCH_HEAD
+  else
+    rm -rf "$dest"
+    git clone --quiet --depth 1 "https://github.com/$2.git" "$dest"
+  fi
+}
+
+# OpenCode reads plain skills from ~/.agents/skills. These plugins add their own skills and hooks.
+install_opencode_plugins() {
+  mkdir -p "$SOURCE_DIR"
+  sync_source_repository superpowers "$SUPERPOWERS_REPOSITORY"
+  link_opencode_plugin superpowers "$SOURCE_DIR/superpowers/.opencode/plugins/superpowers.js"
+  sync_source_repository compound-engineering "$COMPOUND_REPOSITORY"
+  link_opencode_plugin compound-engineering "$SOURCE_DIR/compound-engineering/.opencode/plugins/compound-engineering.js"
+  sync_source_repository context-mode "$CONTEXT_MODE_REPOSITORY"
+  link_opencode_plugin context-mode "$SOURCE_DIR/context-mode/plugins/claude-code/opencode/plugin.js"
+  link_opencode_plugin tokeneconomizer "$token_economizer_dir/tokeneconomizer/opencode/tokeneconomizer.ts"
+  if command -v opencode >/dev/null 2>&1 && [[ "$(opencode --version 2>/dev/null)" =~ ^v?1\. ]]; then
+    echo "Warning: the pstack plugin needs OpenCode 2; skipping it." >&2
+    rm -f "$opencode_dir/plugins/pstack.js"
+  else
+    sync_source_repository pstack "$PSTACK_REPOSITORY"
+    link_opencode_plugin pstack "$SOURCE_DIR/pstack/plugins/pstack/opencode/index.js"
+  fi
+  echo "Restart OpenCode to load the installed plugins."
+}
+
 install_awesome_design_md() {
   local dest="$SOURCE_DIR/awesome-design-md"
   local commit
@@ -371,12 +432,18 @@ clean_broken_skill_links() {
 
 node -e 'if (Number(process.versions.node.split(".")[0]) < 24) { console.error("GSD Core requires Node.js 24 or newer."); process.exit(1); }'
 
-if "$install_antigravity" && ! "$install_codex" && ! "$install_claude"; then
-  install_skills antigravity
-  clean_broken_skill_links "$HOME/.gemini/config/skills"
-  install_gsd --antigravity
+if ! "$install_codex" && ! "$install_claude"; then
+  if "$install_antigravity"; then skill_agents+=(antigravity); fi
+  # OpenCode reads the same skill folder as Codex.
+  if "$install_opencode"; then skill_agents+=(codex); fi
+  install_skills "${skill_agents[@]}"
+  clean_broken_skill_links "$HOME/.gemini/config/skills" "$HOME/.agents/skills"
   build_token_economizer
-  install_antigravity_plugins
+  if "$install_antigravity"; then
+    install_gsd --antigravity
+    install_antigravity_plugins
+  fi
+  if "$install_opencode"; then install_opencode_plugins; fi
   install_awesome_design_md
   link_local_skills "$CURDIR" "$HOME"
   exit 0
@@ -390,6 +457,7 @@ for runtime in "${runtimes[@]}"; do
 done
 
 if "$install_antigravity"; then skill_agents+=(antigravity); fi
+if "$install_opencode" && ! "$install_codex"; then skill_agents+=(codex); fi
 install_skills "${skill_agents[@]}"
 build_token_economizer
 
@@ -527,6 +595,9 @@ install_gsd "${gsd_runtimes[@]/#/--}"
 
 if "$install_antigravity"; then
   install_antigravity_plugins
+fi
+if "$install_opencode"; then
+  install_opencode_plugins
 fi
 install_awesome_design_md
 link_local_skills "$CURDIR" "$HOME"
