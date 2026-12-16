@@ -365,13 +365,8 @@ install_opencode_plugins() {
   sync_source_repository context-mode "$CONTEXT_MODE_REPOSITORY"
   link_opencode_plugin context-mode "$SOURCE_DIR/context-mode/plugins/claude-code/opencode/plugin.js"
   link_opencode_plugin tokeneconomizer "$token_economizer_dir/tokeneconomizer/opencode/tokeneconomizer.ts"
-  if command -v opencode >/dev/null 2>&1 && [[ "$(opencode --version 2>/dev/null)" =~ ^v?1\. ]]; then
-    echo "Warning: the pstack plugin needs OpenCode 2; skipping it." >&2
-    rm -f "$opencode_dir/plugins/pstack.js"
-  else
-    sync_source_repository pstack "$PSTACK_REPOSITORY"
-    link_opencode_plugin pstack "$SOURCE_DIR/pstack/plugins/pstack/opencode/index.js"
-  fi
+  sync_source_repository pstack "$PSTACK_REPOSITORY"
+  link_opencode_plugin pstack "$CURDIR/source/opencode_pstack.js"
   echo "Restart OpenCode to load the installed plugins."
 }
 
