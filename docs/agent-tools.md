@@ -64,6 +64,8 @@ description optimization step requires the Claude CLI.
 | --- | --- |
 | [Archify](https://github.com/tt-a1i/archify) | The `archify` skill through the upstream-recommended Skills CLI |
 | [Anatomy](https://github.com/wheresryan22/anatomy) | The `anatomy` skill, which draws interactive isometric figures; needs Node.js 20.10 or newer, and Chrome or Chromium for its checks |
+| [Deep Research](https://github.com/google-gemini/demolab/tree/main/skills/deep-research) | Google's `deep-research` skill, which splits a broad topic across parallel subagents and writes a cited report |
+| [Fast Anything](https://github.com/EL4CTEO/fast-anything) | The `fast-anything`, `fast-optimize`, `fast-port` and `fast-verify` skills, which profile a slow command and verify a faster version; they need the `fast-anything` CLI, see below |
 | [Compound Engineering](https://github.com/EveryInc/compound-engineering-plugin) | Native Codex / Claude Code plugin; full skill collection in `~/.gemini/config/skills/` for Antigravity |
 | [Karpathy guidelines](https://github.com/multica-ai/andrej-karpathy-skills) | Already included in `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, and `antigravity/.gemini/GEMINI.md`; no duplicate skill |
 | [GSD Core](https://github.com/open-gsd/gsd-core) | Official per-runtime installer (`--codex`, `--claude`, `--antigravity`), including its agents and hooks |
@@ -74,6 +76,9 @@ description optimization step requires the Claude CLI.
 | [im-not-ai (Humanize KR)](https://github.com/epoko77-ai/im-not-ai) | Korean AI-text humanizer; native Claude Code plugin `humanize-korean@im-not-ai` (skills, subagents, commands); upstream's Codex skill `humanize-korean` for Codex and Antigravity |
 | [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) | Cuts agent cost per repository; native plugin for Codex, Claude Code and Antigravity, installed from upstream's self-contained build in `.source/.generated/tokeneconomizer` |
 | [context-mode](https://github.com/mksglu/context-mode) | Keeps large tool output out of the context window through a local MCP server; native plugin for Codex and Claude Code; on Antigravity `agy plugin install` converts the Claude plugin |
+
+The installer links the Fast Anything skills but does not install their CLI. Install
+it once with `npm i -g @el4cteo/fast-anything` (Node.js 24.14 or newer, and Git).
 
 context-mode needs Node.js 24.15 or newer. Codex asks you to approve its hooks
 at its next start. Upstream does not support Antigravity, which gets the MCP
