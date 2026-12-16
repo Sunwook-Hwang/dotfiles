@@ -63,6 +63,7 @@ description optimization step requires the Claude CLI.
 | Tool | Installation |
 | --- | --- |
 | [Archify](https://github.com/tt-a1i/archify) | The `archify` skill through the upstream-recommended Skills CLI |
+| [Anatomy](https://github.com/wheresryan22/anatomy) | The `anatomy` skill, which draws interactive isometric figures; needs Node.js 20.10 or newer, and Chrome or Chromium for its checks |
 | [Compound Engineering](https://github.com/EveryInc/compound-engineering-plugin) | Native Codex / Claude Code plugin; full skill collection in `~/.gemini/config/skills/` for Antigravity |
 | [Karpathy guidelines](https://github.com/multica-ai/andrej-karpathy-skills) | Already included in `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, and `antigravity/.gemini/GEMINI.md`; no duplicate skill |
 | [GSD Core](https://github.com/open-gsd/gsd-core) | Official per-runtime installer (`--codex`, `--claude`, `--antigravity`), including its agents and hooks |
