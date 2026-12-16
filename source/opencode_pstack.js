@@ -1,5 +1,6 @@
-// pstack's own OpenCode plugin has only the OpenCode 2 entry (`setup`). This adds the OpenCode 1
-// entry (`server`), so one link in ~/.config/opencode/plugins/ serves both versions.
+// pstack for OpenCode. Upstream's plugin (plugins/pstack/opencode/index.js) has only the OpenCode 2
+// entry and parses YAML with Bun, so it fails on OpenCode 1 and on Node builds of OpenCode 2. This
+// registers the same skills, subagents and session text on all of them.
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,26 +9,49 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const root = join(here, "..", ".source", "pstack", "plugins", "pstack");
 const skillsDir = join(root, "skills");
-const load = (...path) => import(pathToFileURL(join(root, ...path)).href);
 
-function readAgents() {
-  return readdirSync(join(root, "agents")).filter((name) => name.endsWith(".md")).map((name) => {
-    const [, head, prompt] = readFileSync(join(root, "agents", name), "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
-    const field = (key) => head.match(new RegExp(`^${key}:\\s*(.*)$`, "m"))?.[1].replace(/^(["'])(.*)\1$/, "$2");
-    return { id: `pstack:${field("name")}`, description: field("description"), prompt };
+// pstack writes `name` and `description` on one line each, plain or in double quotes.
+function readMarkdown(path) {
+  const [, head, body] = readFileSync(path, "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/);
+  const field = (key) => {
+    const value = head.match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"))?.[1].trim();
+    return value?.startsWith('"') ? JSON.parse(value) : value;
+  };
+  return { name: field("name"), description: field("description"), body };
+}
+
+function readSkills() {
+  return readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => {
+    const path = join(skillsDir, entry.name, "SKILL.md");
+    const { name, description, body } = readMarkdown(path);
+    return { id: `pstack-${entry.name}`, name, description, path, content: body };
   });
 }
 
+function readAgents() {
+  return readdirSync(join(root, "agents")).filter((name) => name.endsWith(".md")).map((file) => {
+    const { name, description, body } = readMarkdown(join(root, "agents", file));
+    return { id: `pstack:${name}`, description, prompt: body };
+  });
+}
+
+// `/setup-pstack` can turn the session text off.
+async function sessionTextSwitch() {
+  const { isSessionHookOff, readSheetText } = await import(pathToFileURL(join(root, "lib", "model-sheet.mjs")).href);
+  const sheet = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode", "pstack-models.md");
+  return () => !isSessionHookOff(readSheetText(sheet));
+}
+
+const readMandate = () => readFileSync(join(root, "hooks", "session-start-opencode.md"), "utf8");
+
 // OpenCode 1 names a skill by its frontmatter, without the `pstack-` prefix upstream adds on 2.
-function readMandate() {
-  const text = readFileSync(join(root, "hooks", "session-start-opencode.md"), "utf8");
-  return text.replace("with the `pstack-` skill IDs above", "with the skill names above").replace(/`pstack-(?=[a-z])/g, "`");
+function readMandateV1() {
+  return readMandate().replace("with the `pstack-` skill IDs above", "with the skill names above").replace(/`pstack-(?=[a-z])/g, "`");
 }
 
 async function server({ client }) {
-  const { isSessionHookOff, readSheetText } = await load("lib", "model-sheet.mjs");
-  const sheet = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode", "pstack-models.md");
-  const mandate = readMandate();
+  const enabled = await sessionTextSwitch();
+  const mandate = readMandateV1();
   return {
     config: async (config) => {
       config.skills ??= {};
@@ -39,7 +63,7 @@ async function server({ client }) {
       }
     },
     "experimental.chat.system.transform": async ({ sessionID }, output) => {
-      if (isSessionHookOff(readSheetText(sheet))) return;
+      if (!enabled()) return;
       if (sessionID) {
         const session = await client.session.get({ path: { id: sessionID } }).catch(() => undefined);
         if (session?.data?.parentID) return;
@@ -55,7 +79,28 @@ async function server({ client }) {
 async function setup(ctx) {
   // Some OpenCode 1 versions also call setup, with a context that has no skills.
   if (typeof ctx?.skill?.transform !== "function") return;
-  await (await load("opencode", "index.js")).default.setup(ctx);
+  const enabled = await sessionTextSwitch();
+  const mandate = readMandate();
+  const skills = readSkills();
+  const agents = readAgents();
+  await ctx.skill.transform((editor) => {
+    for (const skill of skills) if (!editor.get(skill.id)) editor.add(skill);
+  });
+  await ctx.session.hook("context", async (event) => {
+    const session = await ctx.session.get({ sessionID: event.sessionID });
+    if (!session.parentID && enabled()) event.system.push({ type: "text", text: mandate });
+  });
+  await ctx.agent.transform((editor) => {
+    for (const { id, description, prompt } of agents) {
+      if (editor.get(id)) continue;
+      editor.update(id, (agent) => {
+        agent.mode = "subagent";
+        agent.description = description;
+        agent.system = prompt;
+        agent.permissions.push({ action: "question", resource: "*", effect: "deny" });
+      });
+    }
+  });
 }
 
 export default { id: "pstack", server, setup };

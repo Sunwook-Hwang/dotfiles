@@ -84,8 +84,9 @@ It does not read Codex or Claude Code plugins, so the installer links the
 OpenCode plugin that Superpowers, Compound Engineering, context-mode,
 TokenEconomizer and pstack each ship into `~/.config/opencode/plugins/`
 (or `$XDG_CONFIG_HOME/opencode/plugins/`), from checkouts in `.source/`. They
-register their own skills and hooks. pstack ships an entry for OpenCode 2 only;
-[opencode_pstack.js](../source/opencode_pstack.js) adds the one for 1.x. `opencode.json` is never edited; a plugin it already names is
+register their own skills and hooks. pstack's own plugin works only on
+Bun builds of OpenCode 2, so [opencode_pstack.js](../source/opencode_pstack.js)
+registers pstack instead, also on Node builds and 1.x. `opencode.json` is never edited; a plugin it already names is
 not linked, since it would load twice. Restart OpenCode after installing.
 
 TokenEconomizer needs Python 3.10 or newer and runs through hooks. Codex asks
