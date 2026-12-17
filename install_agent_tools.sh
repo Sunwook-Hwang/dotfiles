@@ -12,13 +12,20 @@ install_antigravity=false
 install_opencode=false
 opencode_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
 if [[ "$#" -eq 0 ]]; then
-  install_codex=true
-  install_claude=true
+  # Install for the agents this machine has; a missing one must not stop the others.
+  if command -v "${CODEX_BIN:-codex}" >/dev/null 2>&1; then install_codex=true; else echo "Codex CLI not found; skipping Codex." >&2; fi
+  if command -v "${CLAUDE_BIN:-claude}" >/dev/null 2>&1; then install_claude=true; else echo "Claude CLI not found; skipping Claude Code." >&2; fi
   if command -v agy >/dev/null 2>&1 || [[ -d "$HOME/.gemini/antigravity" || -d "$HOME/.gemini/config" ]]; then
     install_antigravity=true
   fi
   if command -v opencode >/dev/null 2>&1 || [[ -d "$opencode_dir" ]]; then
     install_opencode=true
+  else
+    echo "OpenCode not found; skipping it. Use --opencode to install for it anyway." >&2
+  fi
+  if ! "$install_codex" && ! "$install_claude" && ! "$install_antigravity" && ! "$install_opencode"; then
+    echo "No supported agent found. Name one, for example --opencode." >&2
+    exit 1
   fi
 fi
 for option in "$@"; do
@@ -96,6 +103,10 @@ if "$install_antigravity"; then
   backup_setting antigravity-cli "$HOME/.gemini/antigravity-cli/settings.json"
   backup_setting antigravity-config "$HOME/.gemini/config/config.json"
   install_guidance antigravity "$CURDIR/antigravity/.gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
+fi
+if "$install_opencode"; then
+  # OpenCode 2 reads only this file as global guidance, not ~/.claude/CLAUDE.md.
+  install_guidance opencode "$CURDIR/opencode/.config/opencode/AGENTS.md" "$opencode_dir/AGENTS.md"
 fi
 
 for executable in node npm npx git python3; do

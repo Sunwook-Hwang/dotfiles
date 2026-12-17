@@ -67,7 +67,7 @@ description optimization step requires the Claude CLI.
 | [Deep Research](https://github.com/google-gemini/demolab/tree/main/skills/deep-research) | Google's `deep-research` skill, which splits a broad topic across parallel subagents and writes a cited report |
 | [Fast Anything](https://github.com/EL4CTEO/fast-anything) | The `fast-anything`, `fast-optimize`, `fast-port` and `fast-verify` skills, which profile a slow command and verify a faster version; they need the `fast-anything` CLI, see below |
 | [Compound Engineering](https://github.com/EveryInc/compound-engineering-plugin) | Native Codex / Claude Code plugin; full skill collection in `~/.gemini/config/skills/` for Antigravity |
-| [Karpathy guidelines](https://github.com/multica-ai/andrej-karpathy-skills) | Already included in `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, and `antigravity/.gemini/GEMINI.md`; no duplicate skill |
+| [Karpathy guidelines](https://github.com/multica-ai/andrej-karpathy-skills) | Already included in `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, `antigravity/.gemini/GEMINI.md`, and `opencode/.config/opencode/AGENTS.md`; no duplicate skill |
 | [GSD Core](https://github.com/open-gsd/gsd-core) | Official per-runtime installer (`--codex`, `--claude`, `--antigravity`), including its agents and hooks |
 | [Anthropic skills](https://github.com/anthropics/skills) | All 19 official skills through the Skills CLI, including `webapp-testing`, document tools, frontend design, MCP building, and Claude API guidance |
 | [Superpowers](https://github.com/obra/superpowers) | Official Codex / Claude plugin marketplaces (preserving marketplace and enabled state); full skill collection in `~/.gemini/config/skills/` for Antigravity |
