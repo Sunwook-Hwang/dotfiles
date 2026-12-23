@@ -277,8 +277,6 @@ install_antigravity_plugin() {
 
 install_antigravity_plugins() {
   install_antigravity_plugin pstack "$PSTACK_REPOSITORY" plugins/pstack
-  # agy converts the Claude plugin: it gets the MCP server and skills, not the hooks.
-  install_antigravity_plugin context-mode "$CONTEXT_MODE_REPOSITORY" plugins/claude-code
   install_antigravity_token_economizer
   echo "Start a new Antigravity chat to load the installed skills."
 }
@@ -373,8 +371,6 @@ install_opencode_plugins() {
   link_opencode_plugin superpowers "$SOURCE_DIR/superpowers/.opencode/plugins/superpowers.js"
   sync_source_repository compound-engineering "$COMPOUND_REPOSITORY"
   link_opencode_plugin compound-engineering "$SOURCE_DIR/compound-engineering/.opencode/plugins/compound-engineering.js"
-  sync_source_repository context-mode "$CONTEXT_MODE_REPOSITORY"
-  link_opencode_plugin context-mode "$SOURCE_DIR/context-mode/plugins/claude-code/opencode/plugin.js"
   link_opencode_plugin tokeneconomizer "$token_economizer_dir/tokeneconomizer/opencode/tokeneconomizer.ts"
   sync_source_repository pstack "$PSTACK_REPOSITORY"
   link_opencode_plugin pstack "$CURDIR/source/opencode_pstack.js"
@@ -555,14 +551,6 @@ for runtime in "${runtimes[@]}"; do
       "$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)" != "$before" ]]; then
       "$CODEX_BIN" plugin add "$PSTACK_PLUGIN"
     fi
-    snapshot="${CODEX_HOME:-$HOME/.codex}/.tmp/marketplaces/context-mode"
-    before=$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)
-    "$CODEX_BIN" plugin marketplace add "$CONTEXT_MODE_REPOSITORY"
-    "$CODEX_BIN" plugin marketplace upgrade context-mode
-    if [[ -z "$(installed_plugins context-mode <<<"$plugins")" ||
-      "$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)" != "$before" ]]; then
-      "$CODEX_BIN" plugin add "$CONTEXT_MODE_PLUGIN"
-    fi
     "$CODEX_BIN" plugin marketplace add "$token_economizer_dir"
     if [[ -z "$(installed_plugins tokeneconomizer <<<"$plugins")" ]] || token_economizer_outdated codex; then
       "$CODEX_BIN" plugin add "$TOKEN_ECONOMIZER_PLUGIN"
@@ -586,9 +574,6 @@ for runtime in "${runtimes[@]}"; do
     "$CLAUDE_BIN" plugin marketplace add "$IM_NOT_AI_REPOSITORY" --scope user
     "$CLAUDE_BIN" plugin marketplace update im-not-ai
     claude_plugin humanize-korean "$IM_NOT_AI_CLAUDE_PLUGIN"
-    "$CLAUDE_BIN" plugin marketplace add "$CONTEXT_MODE_REPOSITORY" --scope user
-    "$CLAUDE_BIN" plugin marketplace update context-mode
-    claude_plugin context-mode "$CONTEXT_MODE_PLUGIN"
     "$CLAUDE_BIN" plugin marketplace add "$token_economizer_dir" --scope user
     claude_plugin tokeneconomizer "$TOKEN_ECONOMIZER_PLUGIN"
   fi

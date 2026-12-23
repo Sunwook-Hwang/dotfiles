@@ -75,19 +75,13 @@ description optimization step requires the Claude CLI.
 | [Code Simplifier](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier) | Official Claude plugin; for Codex and Antigravity the installer downloads the plugin's agent file and installs it as a skill of the same name |
 | [im-not-ai (Humanize KR)](https://github.com/epoko77-ai/im-not-ai) | Korean AI-text humanizer; native Claude Code plugin `humanize-korean@im-not-ai` (skills, subagents, commands); upstream's Codex skill `humanize-korean` for Codex and Antigravity |
 | [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) | Cuts agent cost per repository; native plugin for Codex, Claude Code and Antigravity, installed from upstream's self-contained build in `.source/.generated/tokeneconomizer` |
-| [context-mode](https://github.com/mksglu/context-mode) | Keeps large tool output out of the context window through a local MCP server; native plugin for Codex and Claude Code; on Antigravity `agy plugin install` converts the Claude plugin |
 
 The installer links the Fast Anything skills but does not install their CLI. Install
 it once with `npm i -g @el4cteo/fast-anything` (Node.js 24.14 or newer, and Git).
 
-context-mode needs Node.js 24.15 or newer. Codex asks you to approve its hooks
-at its next start. Upstream does not support Antigravity, which gets the MCP
-server and the `ctx-*` skills without the hooks that steer the agent to them.
-The installer does not run `context-mode setup`, which edits agent settings.
-
 OpenCode reads plain skills from `~/.agents/skills`, the same folder as Codex.
 It does not read Codex or Claude Code plugins, so the installer links the
-OpenCode plugin that Superpowers, Compound Engineering, context-mode,
+OpenCode plugin that Superpowers, Compound Engineering,
 TokenEconomizer and pstack each ship into `~/.config/opencode/plugins/`
 (or `$XDG_CONFIG_HOME/opencode/plugins/`), from checkouts in `.source/`. They
 register their own skills and hooks. pstack's own plugin works only on
@@ -128,7 +122,7 @@ existing Codex Superpowers copy is kept as it is. If the curated catalog require
 sign-in, the installer gets Superpowers from its author's public Git marketplace
 (`obra/superpowers`, plugin ID `superpowers@superpowers-dev`). Compound Engineering
 and pstack are reinstalled for Codex only when their marketplace has a new
-commit. The Antigravity pstack and context-mode plugins are reinstalled only when upstream has a new commit,
+commit. The Antigravity pstack plugin is reinstalled only when upstream has a new commit,
 and so is TokenEconomizer for Codex and Antigravity; Claude Code reads it from the built folder.
 GSD is reinstalled only when npm has a newer release than the installed one.
 Code Simplifier follows the official Claude marketplace version, as a plugin for
