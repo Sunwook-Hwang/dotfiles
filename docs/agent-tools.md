@@ -68,7 +68,7 @@ description optimization step requires the Claude CLI.
 | [Fast Anything](https://github.com/EL4CTEO/fast-anything) | The `fast-anything`, `fast-optimize`, `fast-port` and `fast-verify` skills, which profile a slow command and verify a faster version; they need the `fast-anything` CLI, see below |
 | [Compound Engineering](https://github.com/EveryInc/compound-engineering-plugin) | Native Codex / Claude Code plugin; full skill collection in `~/.gemini/config/skills/` for Antigravity |
 | [Karpathy guidelines](https://github.com/multica-ai/andrej-karpathy-skills) | Already included in `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, `antigravity/.gemini/GEMINI.md`, and `opencode/.config/opencode/AGENTS.md`; no duplicate skill |
-| [GSD Core](https://github.com/open-gsd/gsd-core) | Official per-runtime installer (`--codex`, `--claude`, `--antigravity`), including its agents and hooks |
+| [GSD Core](https://github.com/open-gsd/gsd-core) | Official per-runtime installer (`--codex`, `--claude`, `--antigravity`, `--opencode`), including its agents and hooks; for OpenCode see below |
 | [Anthropic skills](https://github.com/anthropics/skills) | All 19 official skills through the Skills CLI, including `webapp-testing`, document tools, frontend design, MCP building, and Claude API guidance |
 | [Superpowers](https://github.com/obra/superpowers) | Official Codex / Claude plugin marketplaces (preserving marketplace and enabled state); full skill collection in `~/.gemini/config/skills/` for Antigravity |
 | [pstack](https://github.com/michael-denyer/pstack-claude) | Poteto's skill stack, ported from Cursor; native Codex / Claude Code plugin from the `pstack-claude` marketplace; native Antigravity plugin installed with `agy plugin install` from a fresh clone |
@@ -88,6 +88,13 @@ register their own skills and hooks. pstack's own plugin works only on
 Bun builds of OpenCode 2, so [opencode_pstack.js](../source/opencode_pstack.js)
 registers pstack instead, also on Node builds and 1.x. `opencode.json` is never edited; a plugin it already names is
 not linked, since it would load twice. Restart OpenCode after installing.
+
+GSD's own OpenCode install adds permissions and an MCP server to `opencode.json`,
+so `install_opencode_gsd` runs it in a staging folder and copies everything but the
+settings into `~/.config/opencode`. Without those permissions OpenCode may ask
+before it reads `~/.config/opencode/gsd-core`. `/gsd-update` inside OpenCode runs
+GSD's own installer, which does edit `opencode.json`; update with
+`./install_agent_tools.sh` instead.
 
 TokenEconomizer needs Python 3.10 or newer and runs through hooks. Codex asks
 you to approve them (**Hooks need review**) at its next start. In Claude Code,

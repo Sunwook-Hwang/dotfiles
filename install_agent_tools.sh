@@ -374,6 +374,7 @@ install_opencode_plugins() {
   link_opencode_plugin tokeneconomizer "$token_economizer_dir/tokeneconomizer/opencode/tokeneconomizer.ts"
   sync_source_repository pstack "$PSTACK_REPOSITORY"
   link_opencode_plugin pstack "$CURDIR/source/opencode_pstack.js"
+  install_opencode_gsd "$opencode_dir" "$SOURCE_DIR/.generated/gsd-opencode"
   echo "Restart OpenCode to load the installed plugins."
 }
 

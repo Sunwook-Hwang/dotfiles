@@ -81,6 +81,48 @@ install_gsd() {
   npx --yes --prefer-online "$GSD_PACKAGE" --global "$@"
 }
 
+# GSD's own OpenCode install edits opencode.json, so install into a staging folder and copy the rest.
+# Usage: install_opencode_gsd OPENCODE_DIR STAGING_DIR
+install_opencode_gsd() {
+  local target="$1" stage="$2" latest
+  latest=$(npm view "$GSD_PACKAGE" version)
+  if [[ "$(cat "$target/gsd-core/VERSION" 2>/dev/null)" == "$latest" ]]; then
+    echo "GSD Core $latest is already installed for OpenCode."
+    return
+  fi
+  rm -rf "$stage"
+  mkdir -p "$stage" "$target"
+  npx --yes --prefer-online "$GSD_PACKAGE" --global --opencode --config-dir "$stage"
+  # The files name the folder they were installed into, and the manifest holds their hashes.
+  node -e '
+    const fs = require("fs"), path = require("path"), crypto = require("crypto");
+    const [stage, target] = process.argv.slice(1);
+    const sha = (data) => crypto.createHash("sha256").update(data).digest("hex");
+    const manifestPath = path.join(stage, "gsd-file-manifest.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    for (const entry of fs.readdirSync(stage, { recursive: true, withFileTypes: true })) {
+      const file = path.join(entry.parentPath, entry.name);
+      if (!entry.isFile() || file === manifestPath) continue;
+      const before = fs.readFileSync(file, "utf8");
+      if (!before.includes(stage)) continue;
+      const after = before.replaceAll(stage, target);
+      fs.writeFileSync(file, after);
+      const name = path.relative(stage, file);
+      if (manifest.files[name] === sha(before)) manifest.files[name] = sha(after);
+    }
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  ' "$stage" "$target"
+  # plugins/package.json would make every plugin in that folder CommonJS.
+  rm -f "$stage"/opencode.json "$stage"/settings.json "$stage"/plugins/package.json
+  rm -rf "$target"/gsd-core "$target"/{agents,commands,skills}/gsd-*
+  # gsd-core holds VERSION, so it goes last: an interrupted copy is then redone.
+  mv "$stage/gsd-core" "$stage.core"
+  cp -R "$stage/." "$target/"
+  mv "$stage.core" "$target/gsd-core"
+  rm -rf "$stage"
+  echo "Installed GSD Core $latest for OpenCode."
+}
+
 # Link local custom skills under dotfiles/skills into every agent's skill folder.
 # Usage: link_local_skills <repo_root> [target_home] [backup_dir]
 link_local_skills() {
