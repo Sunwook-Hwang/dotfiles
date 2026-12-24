@@ -21,6 +21,11 @@ AGENT_SKILLS=(
   "code-simplifier codex,antigravity https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-simplifier/agents/code-simplifier.md"
   "humanize-korean codex,antigravity https://github.com/epoko77-ai/im-not-ai/tree/main/codex/skills/humanize-korean"
 )
+# Plugins this repository no longer installs, as <plugin>@<marketplace>. The next run removes
+# them, and their marketplace, from machines that still have them.
+RETIRED_PLUGINS=(
+  context-mode@context-mode
+)
 COMPOUND_REPOSITORY=EveryInc/compound-engineering-plugin
 PSTACK_REPOSITORY=michael-denyer/pstack-claude
 PSTACK_PLUGIN=pstack@pstack-claude

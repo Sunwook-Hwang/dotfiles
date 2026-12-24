@@ -425,6 +425,69 @@ EOF
   fi
 }
 
+# Succeeds when AGENT_SKILLS still gives skill $1 from .source/$2 to agent $3.
+skill_is_listed() {
+  local name=$1 source_name=$2 agent=$3 entry marker targets source rest
+  local -a selectors
+  [[ "$source_name" != awesome-design-md ]] || return 0
+  for entry in "${AGENT_SKILLS[@]}"; do
+    read -r marker targets source rest <<<"$entry"
+    [[ "$marker" == "$source_name" ]] || continue
+    [[ "$targets" == all || ",$targets," == *",$agent,"* ]] || return 1
+    selectors=()
+    if [[ -n "$rest" ]]; then read -ra selectors <<<"$rest"; fi
+    skill_matches_selectors "$name" "${selectors[@]+"${selectors[@]}"}"
+    return
+  done
+  return 1
+}
+
+# Removes what earlier runs installed and the lists no longer name: skill links into this
+# checkout's .source/, and RETIRED_PLUGINS. Anything installed another way stays.
+remove_unlisted_tools() {
+  local agent link target plugin name marketplace list
+  for agent in codex claude-code antigravity; do
+    for link in "$(agent_skill_dir "$agent")"/*; do
+      [[ -L "$link" ]] || continue
+      target=$(readlink "$link")
+      [[ "$target" == "$SOURCE_DIR"/* ]] || continue
+      target=${target#"$SOURCE_DIR"/}
+      target=${target#.generated/}
+      skill_is_listed "${link##*/}" "${target%%/*}" "$agent" && continue
+      rm -f "$link"
+      echo "Removed unlisted skill $link"
+    done
+  done
+  for plugin in "${RETIRED_PLUGINS[@]}"; do
+    name=${plugin%@*} marketplace=${plugin#*@}
+    if "$install_claude"; then
+      list=$("$CLAUDE_BIN" plugin list --json)
+      if [[ "$list" == *"\"$plugin\""* ]]; then
+        "$CLAUDE_BIN" plugin uninstall "$plugin" --scope user || echo "Warning: could not remove $plugin from Claude Code." >&2
+        "$CLAUDE_BIN" plugin marketplace remove "$marketplace" || true
+      fi
+    fi
+    if "$install_codex"; then
+      list=$("$CODEX_BIN" plugin list --disable remote_plugin --json 2>/dev/null) || list=$("$CODEX_BIN" plugin list --json)
+      if [[ "$list" == *"\"$plugin\""* ]]; then
+        "$CODEX_BIN" plugin remove "$plugin" || echo "Warning: could not remove $plugin from Codex." >&2
+        "$CODEX_BIN" plugin marketplace remove "$marketplace" || true
+      fi
+    fi
+    if "$install_antigravity" && [[ -d "$HOME/.gemini/config/plugins/$name" ]] && command -v agy >/dev/null 2>&1; then
+      agy plugin uninstall "$name" || echo "Warning: could not remove $name from Antigravity." >&2
+    fi
+    rm -f "$skills_state/antigravity/$name-plugin"
+    for link in "$opencode_dir/plugins/$name".*; do
+      if [[ -L "$link" && "$(readlink "$link")" == "$CURDIR"/* ]]; then
+        rm -f "$link"
+        echo "Removed OpenCode plugin $link"
+      fi
+    done
+    rm -rf "${SOURCE_DIR:?}/$name"
+  done
+}
+
 clean_broken_skill_links() {
   local dir
   for dir in "$@"; do
@@ -439,6 +502,7 @@ if ! "$install_codex" && ! "$install_claude"; then
   # OpenCode reads the same skill folder as Codex.
   if "$install_opencode"; then skill_agents+=(codex); fi
   install_skills "${skill_agents[@]}"
+  remove_unlisted_tools
   clean_broken_skill_links "$HOME/.gemini/config/skills" "$HOME/.agents/skills"
   build_token_economizer
   if "$install_antigravity"; then
@@ -461,6 +525,7 @@ done
 if "$install_antigravity"; then skill_agents+=(antigravity); fi
 if "$install_opencode" && ! "$install_codex"; then skill_agents+=(codex); fi
 install_skills "${skill_agents[@]}"
+remove_unlisted_tools
 build_token_economizer
 
 # Prints the installed plugin IDs named $1 from a plugin list JSON on stdin.

@@ -29,7 +29,7 @@ Public skills in `dotfiles` are **installed together in one command (`./install_
    - **Separate CLI**: the installer does not install a skill's own CLI. Name the install command in `docs/agent-tools.md`.
    - **Self-authored skill**: create `skills/<skill-name>/SKILL.md` (tests under `test/skills/<skill-name>/`), then run `./install_agent_tools.sh` to link into every runtime.
    - **Always**: add a row to the table in `docs/agent-tools.md`. Then check that the install exits 0, the skill's `SKILL.md` opens through each runtime's folder, and the agent settings files are unchanged.
-   - **Update or remove**: rerunning `./install_agent_tools.sh` updates everything to upstream's latest commit. To remove a skill, delete its entry and docs row, then its links in the three skill folders and its `.source/` clone; the installer does not delete them.
+   - **Update or remove**: rerunning `./install_agent_tools.sh` updates everything to upstream's latest commit. To remove a skill, delete its `AGENT_SKILLS` entry and docs row; the next run removes its links on every machine. To remove a plugin, delete its install lines and docs row and add `<plugin>@<marketplace>` to `RETIRED_PLUGINS`; the next run uninstalls it. Only links into this checkout's `.source/` and the plugins named there are removed, never what the user installed another way.
    - **What a run covers**: without options, every agent found on the machine; a missing one is skipped with a message. `--codex`, `--claude`, `--antigravity` and `--opencode` select agents.
    - **Global guidance (Karpathy rules)**: one file per runtime, kept in step: `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, `antigravity/.gemini/GEMINI.md`, `opencode/.config/opencode/AGENTS.md`.
 
