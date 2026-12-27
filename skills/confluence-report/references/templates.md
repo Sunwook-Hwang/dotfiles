@@ -117,6 +117,79 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 
 ---
 
+## 4. Design / Modeling Report (`design`)
+
+Each `계산 방법` subsection has four parts in this order: the question as its heading, a plain explanation, the core formula, and one worked example with real numbers substituted in. The formula block holds the case that normally runs. Special-case branches, derivations, code line numbers, and full citations go in the appendix. The example uses the same input in every subsection, so a reader can follow one case from start to end. The first figure of `계산 방법` draws that input itself on top (a trace, a log, a signal) and the results computed from it below, on the same axis.
+
+```xml
+<h1>[도구명] 설계 보고서</h1>
+<p><strong>작성자:</strong> [TBD] / <strong>일자:</strong> YYYY-MM-DD / <strong>대상:</strong> <code>[모듈]</code></p>
+
+<h2>1. 요약</h2>
+<ul>
+  <li>[무엇을 읽어 무엇을 계산하는지]</li>
+  <li>[누가 어떤 판단에 쓰는지]</li>
+  <li>[지금 결과를 어디까지 믿을 수 있는지]</li>
+</ul>
+
+<h2>2. 계산 흐름</h2>
+<p>[앞 단계의 결과가 다음 단계에 어떻게 쓰이는지 2~3문장]</p>
+<table>
+  <thead><tr><th>단계</th><th>답하는 질문</th><th>입력</th><th>결과</th></tr></thead>
+  <tbody><tr><td>[R1]</td><td>[질문]</td><td>[입력]</td><td>[결과]</td></tr></tbody>
+</table>
+<p>이 보고서에 나오는 용어입니다.</p>
+<table>
+  <thead><tr><th>용어</th><th>뜻</th></tr></thead>
+  <tbody><tr><td>[본문·표·그림에 쓴 약자와 전문 용어마다 한 줄]</td><td>[무엇인지, 지표라면 높을수록/낮을수록 어떤 뜻인지]</td></tr></tbody>
+</table>
+
+<h2>3. 계산 방법</h2>
+<p>[아래 예시에 쓰는 입력과 그 출처: 실측 / 직접 만든 가상 데이터]</p>
+<p><ac:image ac:width="720" ac:alt="[설명]"><ri:attachment ri:filename="[basename].png"/></ac:image></p>
+<p><em>그림 1. [보이는 것과 조건]. [직접 그림: 사용한 데이터 / 논문 그림 인용: 논문과 그림 번호]. [계산 방법을 참고한 논문]</em></p>
+
+<h3>3.1 [R1. 이 단계가 답하는 질문?]</h3>
+<p>[기호 없이 쓴 설명. 왜 이렇게 계산하는지]</p>
+<ac:structured-macro ac:name="code">
+  <ac:parameter ac:name="language">text</ac:parameter>
+  <ac:plain-text-body><![CDATA[핵심 식 (낯선 기호는 바로 아래에서 풀이)]]></ac:plain-text-body>
+</ac:structured-macro>
+<ul>
+  <li><strong>예:</strong> [입력값] → [식에 넣은 계산] → [결과와 단위]</li>
+  <li>[이 식을 읽는 데 필요한 사실 하나]</li>
+</ul>
+
+<h2>4. 결과를 읽을 때 주의할 점</h2>
+<ul>
+  <li><strong>[가정 또는 한계]:</strong> [결과가 어느 쪽으로 달라지는지]</li>
+</ul>
+
+<h2>5. 실행과 검증</h2>
+<ul>
+  <li>[실행 명령, 테스트로 확인한 것, 아직 확인하지 않은 것]</li>
+</ul>
+
+<h2>부록 A. 상수와 근거</h2>
+<table>
+  <thead><tr><th>이름</th><th>값</th><th>근거 상태</th><th>설명과 출처</th></tr></thead>
+  <tbody><tr><td><code>[상수]</code></td><td>[값과 단위]</td><td>[확인 / 환산 / 가정 / 확인 필요]</td><td>[출처에서 찾은 수치와 위치, 환산식]</td></tr></tbody>
+</table>
+
+<h2>부록 B. 예외 경우와 유도</h2>
+<p>[특수 분기, 전체 해, 증명]</p>
+
+<h2>부록 C. 참고 문헌과 코드 위치</h2>
+<table>
+  <thead><tr><th>단계</th><th>참고 문헌</th><th>가져온 것</th><th>코드</th></tr></thead>
+  <tbody><tr><td>[R1]</td><td>[링크]</td><td>[식 / 규칙 / 상수]</td><td><code>[파일::함수]</code> [줄번호]</td></tr></tbody>
+</table>
+```
+
+`근거 상태`: `확인` = the source states this number and you saw it there; `환산` = calculated from such a number, formula shown; `가정` = no source; `확인 필요` = a source is cited but the number was not located in it. Recompute every worked example from the formula before writing it.
+
+---
+
 ## Optional: Table (only when the user asks)
 
 Reports use bullets by default. Add a table when several numbers need side-by-side comparison, or when the user asks.

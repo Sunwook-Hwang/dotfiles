@@ -2,9 +2,10 @@
 name: confluence-report
 description: >-
   Use when the user asks to write or update a Confluence report, XHTML report,
-  weekly report, carry-over report, experiment report, or task result report —
+  weekly report, carry-over report, experiment report, task result
+  report, or design report explaining how a tool or model computes its results —
   including Korean requests like 컨플루언스 보고서, 위클리, 주간 보고, 지난주
-  이어서, 실험 보고서, 결과 보고서, or turning work notes and metrics into a
+  이어서, 실험 보고서, 결과 보고서, 설계 보고서, or turning work notes and metrics into a
   Confluence page.
 ---
 
@@ -29,6 +30,7 @@ Write plain **Confluence Storage Format XHTML** body fragments saved as `.xhtml`
      - **`weekly`**: one `<h2>` per working item with `<h3>` `요약` (bullets), `완료` (bullets), `진행 상황` (`ac:task-list`, or one bullet if none), plus trailing `이슈 / 공유 사항`. For **carry-over**, move finished checkpoints to `완료`, keep open ones in `진행 상황`, drop prior-week completed items, and advance dates.
      - **`experiment`**: `문제 상황·목적` (never use the word `가설`), `실험 조건`, `결과`, `분석`, `결론·후속 조치` (move `결론` right after `문제 상황·목적` when conclusion-first fits or is requested). Verify every Delta `(exp - base) / base * 100`, units, and `N=` sample size.
      - **`result`**: `개요`, `주요 변경사항`, `검증 결과`, `이슈·후속 조치`.
+     - **`design`** (how a tool, model, or algorithm computes its answer): `요약`, `계산 흐름`, `계산 방법`, `결과를 읽을 때 주의할 점`, `실행과 검증`, `부록`. The body answers "how is this computed?" for a reader who has not seen the code; the appendix holds what that reader looks up later.
 2. **Gather facts & visuals**: inspect commits, logs, CSV/JSON, and view any user-provided screenshots before writing; place `<ac:image ac:width="720" ac:alt="설명"><ri:attachment ri:filename="basename.png"/></ac:image>` (basename only, never local `<img src="...">`) under the section it supports.
 3. **Plots as evidence (recommended)**:
    - **A figure per piece of evidence**: when a claim rests on measured data (comparison, before/after, trend, distribution, breakdown), prefer adding a figure drawn from the raw data right under the bullet it supports, rather than numbers in prose alone. Keep the key number in the bullet, matching the plotted data. Use judgment: skip it when a figure adds nothing (a single value, a tiny table) or the user prefers fewer plots.
