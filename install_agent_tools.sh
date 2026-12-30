@@ -426,10 +426,45 @@ skill_is_listed() {
   return 1
 }
 
+# Removes GSD Core, which earlier versions of this script installed, with GSD's own uninstaller. That
+# also takes GSD's entries out of the agents' settings, so back up the files it edits first.
+remove_gsd() {
+  local claude_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" codex_dir="${CODEX_HOME:-$HOME/.codex}" dir runtime file entry
+  local -a found=()
+  if "$install_claude" && [[ -d "$claude_dir/gsd-core" ]]; then found+=("claude $claude_dir"); fi
+  if "$install_codex" && [[ -d "$codex_dir/gsd-core" ]]; then
+    found+=("codex $codex_dir")
+    backup_setting codex "$codex_dir/hooks.json"
+  fi
+  if "$install_antigravity"; then
+    dir=$(antigravity_config_dir)
+    if [[ -d "$dir/gsd-core" ]]; then
+      found+=("antigravity $dir")
+      backup_setting antigravity "$dir/mcp_config.json"
+      backup_setting antigravity-config "$HOME/.gemini/config/hooks.json"
+    fi
+  fi
+  if "$install_opencode" && [[ -d "$opencode_dir/gsd-core" ]]; then
+    found+=("opencode $opencode_dir")
+    for file in opencode.json opencode.jsonc; do backup_setting opencode "$opencode_dir/$file"; done
+  fi
+  [[ "${#found[@]}" -gt 0 ]] || return 0
+  for entry in "${found[@]}"; do
+    runtime=${entry%% *} dir=${entry#* }
+    if npx --yes --prefer-online @opengsd/gsd-core@latest --uninstall --global "--$runtime" --config-dir "$dir" >/dev/null &&
+      [[ ! -d "$dir/gsd-core" ]]; then
+      echo "Removed GSD Core from $dir"
+      [[ "$runtime" != claude ]] || echo "Its guard against reading .env files and its status line are gone too; see docs/agent-tools.md."
+    else
+      echo "Warning: could not remove GSD Core from $dir." >&2
+    fi
+  done
+}
+
 # Removes what earlier runs installed and the lists no longer name: skill links into this
-# checkout's .source/, and RETIRED_PLUGINS. Anything installed another way stays.
+# checkout's .source/, RETIRED_PLUGINS, GSD Core and unused checkouts. Anything installed another way stays.
 remove_unlisted_tools() {
-  local agent link target plugin name marketplace own_marketplace claude_list codex_list
+  local agent link target plugin name marketplace own_marketplace claude_list codex_list dir
   local codex_cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
   for agent in codex claude-code antigravity; do
     for link in "$(agent_skill_dir "$agent")"/*; do
@@ -469,7 +504,12 @@ remove_unlisted_tools() {
         echo "Removed OpenCode plugin $link"
       fi
     done
-    rm -rf "${SOURCE_DIR:?}/$name"
+  done
+  remove_gsd
+  for dir in "$SOURCE_DIR"/*/ "$SOURCE_DIR"/.generated/*/; do
+    [[ -d "$dir" && " ${AGENT_SKILLS[*]%% *} awesome-design-md pstack tokeneconomizer " != *" $(basename "$dir") "* ]] || continue
+    rm -rf "$dir"
+    echo "Removed unused checkout $dir"
   done
 }
 
@@ -534,6 +574,7 @@ claude_plugin() {
   fi
 }
 
+codex_hooks_changed=false
 for runtime in "${runtimes[@]}"; do
   if [[ "$runtime" == codex ]]; then
     # Older runs copied Code Simplifier here; it is no longer installed.
@@ -558,10 +599,12 @@ for runtime in "${runtimes[@]}"; do
     if [[ -z "$pstack" ||
       "$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)" != "$before" ]]; then
       "$CODEX_BIN" plugin add "$PSTACK_PLUGIN"
+      codex_hooks_changed=true
     fi
     "$CODEX_BIN" plugin marketplace add "$token_economizer_dir"
     if [[ -z "$(installed_plugins tokeneconomizer <<<"$plugins")" ]] || token_economizer_outdated codex; then
       "$CODEX_BIN" plugin add "$TOKEN_ECONOMIZER_PLUGIN"
+      codex_hooks_changed=true
       token_economizer_synced codex
     fi
   else
@@ -588,3 +631,4 @@ install_awesome_design_md
 link_local_skills "$CURDIR" "$HOME"
 echo "Agent tools installed."
 echo "Start a new Codex or Claude Code session to load the new tools."
+if "$codex_hooks_changed"; then echo "Codex runs updated plugin hooks only after you approve them: open Codex (Hooks need review, or /hooks)."; fi

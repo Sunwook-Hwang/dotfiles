@@ -89,17 +89,15 @@ off until you set `microskills=envfacts`.
 
 Superpowers, Compound Engineering, GSD Core and Code Simplifier are no longer
 installed; pstack covers their planning, debugging, test-first, review and cleanup
-work. Superpowers' `writing-skills` lives on as [our own copy](../skills/writing-skills/SKILL.md),
-taken from commit 522986d with its test-driven-development guide built in (MIT). Anthropic's skill collection is no longer installed either. The next run
-removes all of them except GSD Core, because removing that edits the agents'
-settings files. Back those up, then remove it with GSD's own uninstaller:
+work. Superpowers' `writing-skills` lives on as [our own
+copy](../skills/writing-skills/SKILL.md), taken from commit 522986d with its
+test-driven-development guide built in (MIT). Anthropic's skill collection is no
+longer installed either. The next run removes all of them. GSD Core goes through
+its own uninstaller, which also takes its entries out of the agents' settings
+files; the run backs those files up first.
 
-```sh
-npx @opengsd/gsd-core@latest --uninstall --global --claude  # or --codex, --antigravity, --opencode
-```
-
-In Claude Code this also removes GSD's status line and its guard against reading
-`.env` files. To keep the guard, add `Read(//**/.env)` and similar rules under
+In Claude Code, GSD's status line and its guard against reading `.env` files go
+with it. To keep the guard, add `Read(//**/.env)` and similar rules under
 `permissions.deny` in `~/.claude/settings.json`.
 
 Both `./mac_setup.sh base` and `./mac_setup.sh update` run
