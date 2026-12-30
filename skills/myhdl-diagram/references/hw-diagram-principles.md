@@ -16,7 +16,7 @@ Compiled from **IEEE Std 91 / IEC 60617-12** and standard **ASIC/FPGA microarchi
 - **Clock (`▶`)**: green wire + interior-pointing triangle at the clock input pin.
 - **Reset**: amber wire to separate global reset from datapath signals.
 - **Active-low (`○`)**: hollow inversion bubble at the pin boundary for `*_n`, `*_b`, `n_*` signals.
-- **External vs. internal connectivity (4-way distinction)**: direct external/block wires = solid line; ternary MUX pass-throughs = IEEE 91 `[N:1]` trapezoid symbol with solid wires per net; internal sequential/FSM nets = italic gray stub label (`internal` on unwired boundary ports, net name on child pins — never a red circle); truly unbound pins (`pin.net is None`) = red hollow circle.
+- **How a pin is connected**: wire = connection drawn directly; boxed net name = connected to every pin with the same tag; dashed wire = plain `assign` alias; trapezoid `N:1` = ternary MUX, rounded `logic` box = other `assign` expression; italic gray = internal net or the port expression itself (`internal` on unwired boundary ports); red hollow circle = truly unbound pin.
 - **Unconnected pins**: marked with a red hollow circle (never silently omitted).
 
 ## 4. Logical Pin Grouping (Top → Bottom inside each block)

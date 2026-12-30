@@ -25,7 +25,7 @@ def check(label, actual, expected):
 def run_example(name, expected):
     model = parse_sources([HERE / "examples" / name])
     modules = model["modules"]
-    check(f"{name} warnings", model["warnings"], [])
+    check(f"{name} warnings", model["warnings"], expected.get("warnings", []))
     check(f"{name} roots", model["roots"], expected["roots"])
     for module, counts in expected["modules"].items():
         got = count_ports(modules[module])

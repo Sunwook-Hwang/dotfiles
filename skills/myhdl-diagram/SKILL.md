@@ -45,11 +45,17 @@ Static AST extraction without executing Python. Not handled: `**kwargs` / `*args
 `python3 <skill_dir>/../../test/skills/myhdl-diagram/run_tests.py` parses the example designs and compares port counts, instances, bindings, widths, and pins in the HTML with `expected.json`.
 
 
+## Requirements
+
+Node.js on `PATH` (layout runs on the bundled elkjs in `rtl-diagram/scripts/vendor/`, so keep `rtl-diagram` installed next to this skill). PNG export needs Chrome/Chromium or `rsvg-convert`.
+
 ## Readability First (가독성 최우선)
 
 Accuracy of port counts is mandatory, and visual readability is equally non-negotiable:
-- **Inspect the rendered result before replying**: export `--png` and visually check for overlapping labels, cramped wires, or clipped port names. Fix spacing or aspect ratio before delivering.
-- **Avoid skinny strips**: if a multi-stage pipeline becomes overly wide (roughly > 2.5:1), re-render with `--aspect 16:9`, `--aspect 4:3`, or `--aspect 1:1` so blocks fold into balanced columns/rows with generous margins.
+- **Consider the layout every time**: export `--png`, open the image and look at it before replying. Check the shape (neither a long horizontal strip nor a tall column), even spacing, no tangled wire bundles, and readable text.
+- **Shape is balanced by default**: the script tries several foldings and picks one near 1.6:1 with few wire crossings. If the result is still wider than about 2.5:1 or taller than 1:1.3, or the user has a slide or page in mind, re-render with `--aspect 16:9`, `4:3`, or `1:1` and keep the better image.
+- **Name tags replace long wires**: clock/reset, nets with many pins, and connections that would cross the drawing appear as boxed net names. Pins with the same boxed name are connected. Say so in the reply when a diagram uses many of them.
+- **Too big to read**: when a level has dozens of blocks or 100+ pins per block, deliver the overview and also render the submodules the user cares about with `--top <Module>`.
 - **Keep one hierarchy level per diagram**: do not flatten deep submodules into one crowded view; render the top level cleanly and render dense submodules separately with `--top <Module>`.
 - **Provide editable `.drawio` for dense designs**: when a real-world module has heavy wiring or crossings that benefit from manual nudging, also export `--drawio` so blocks can be repositioned with glued orthogonal wires.
 
@@ -59,7 +65,7 @@ Follow [references/hw-diagram-principles.md](./references/hw-diagram-principles.
 - **Left-to-right flow**: inputs on the left, outputs and inouts on the right.
 - **Bus slash (`/N`)**: multi-bit buses (`width > 1`) use a heavy line (`2.8px`) with a diagonal slash `/` and bit-width `/N`; 1-bit scalars use a thin line (`1.4px`).
 - **Clock & reset**: clocks use green wires + an interior triangle (`▶`) at the pin; resets (`rst`, `rst_n`, `reset`) use amber wires.
-- **External vs. internal connectivity (4-way distinction)**: direct external/block wires = solid line; ternary MUX pass-throughs = IEEE 91 `[N:1]` trapezoid symbol with solid wires per net; internal sequential/FSM nets = italic gray stub label (`internal` on unwired boundary ports, net name on child pins — never a red circle); truly unbound pins (`pin.net is None`) = red hollow circle.
+- **How a pin is connected**: wire = connection drawn directly; boxed net name = connected to every pin with the same tag; dashed wire = plain `assign` alias; trapezoid `N:1` = ternary MUX, rounded `logic` box = other `assign` expression; italic gray = internal net or the port expression itself (`internal` on unwired boundary ports); red hollow circle = truly unbound pin.
 - **Active-low & unconnected**: active-low pins (`*_n`, `*_b`, `n_*`) get a hollow inversion bubble at the pin edge; unconnected pins get a red hollow circle.
 - **Wire junctions**: T-junctions only (no 4-way `+` crosses); fan-out > 2 gets a junction dot; crossing wires without a dot do not connect.
 - **Logical pin order & CDC**: pins inside each block sort as clock/reset → control/addr → data → debug/test; multi-clock designs tint blocks by clock domain and flag cross-domain wires as dashed magenta `[CDC]`.

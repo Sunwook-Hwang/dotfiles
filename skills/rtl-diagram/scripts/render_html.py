@@ -10,8 +10,11 @@ the script exits non-zero if they differ.
 """
 
 import argparse
+import bisect
 import html
+import json
 import math
+import re
 import shutil
 import subprocess
 import sys
@@ -21,12 +24,46 @@ from pathlib import Path
 from parse_rtl import count_ports, parse_sources
 
 CHAR_W = 6.8
-ROW = 28
+TAG_CHAR_W = 6.4
+ROW = 24
 HEADER = 48
-STUB = 18
+STUB = 22
 MARGIN = 44
-SLOT = 16
-LANE_PITCH = 22
+BLOCK_GAP = 36
+ROW_GAP = 40
+PORT_GAP = 6
+MAX_WIRED_PINS = 6      # nets with more pins are joined by name tags
+DEFAULT_ASPECT = 1.6
+
+# elkjs (EPL-2.0) places the blocks and routes the wires. One copy serves the sibling diagram skills.
+ELK_JS = Path(__file__).resolve().parents[2] / "rtl-diagram" / "scripts" / "vendor" / "elk.bundled.js"
+ELK_RUNNER = """
+const ELK = require(process.argv[1]);
+const graphs = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const elk = new ELK();
+(async () => {
+  const out = [];
+  for (const graph of graphs) out.push(await elk.layout(graph));
+  process.stdout.write(JSON.stringify(out));
+})().catch(e => { console.error(String(e)); process.exit(1); });
+"""
+ELK_OPTIONS = {
+    "elk.algorithm": "layered",
+    "elk.direction": "RIGHT",
+    "elk.edgeRouting": "ORTHOGONAL",
+    "elk.partitioning.activate": "true",
+    "elk.separateConnectedComponents": "false",
+    "elk.padding": "[top=12,left=0,bottom=12,right=0]",
+    "elk.spacing.nodeNode": str(BLOCK_GAP),
+    "elk.spacing.edgeEdge": "12",
+    "elk.spacing.edgeNode": "18",
+    "elk.layered.spacing.nodeNodeBetweenLayers": "36",
+    "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
+    "elk.layered.spacing.edgeNodeBetweenLayers": "14",
+    "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+    "elk.layered.thoroughness": "20",
+}
+_plans = {}
 
 THEMES = {
     "light": {
@@ -56,12 +93,12 @@ THEMES = {
 
 def is_active_low(name):
     low = name.lower()
-    return low.endswith(("_n", "_b", "rstn", "resetn")) or (low.startswith("n_") and len(low) > 2)
+    return low.endswith(("_n", "_ni", "_no", "_b", "rstn", "resetn")) or (low.startswith("n_") and len(low) > 2)
 
 
 def is_reset(name):
     low = name.lower()
-    return low in ("rst", "reset", "rst_n", "rstn", "reset_n", "resetn", "arst", "srst") or low.endswith(("_rst", "_rst_n", "_reset"))
+    return bool(re.search(r"(^|_)[a-z]?(rst|reset)(_?n)?(_?[io])?$", low))
 
 
 def pin_tier(port):
@@ -92,7 +129,7 @@ def pin_suffix(port):
 
 
 def left_side(port):
-    return port["dir"] == "in"
+    return port["dir"] == "in" or port.get("side") == "left"
 
 
 class Pin:
@@ -100,127 +137,481 @@ class Pin:
         self.owner = owner
         self.port = port
         self.side = side
-        self.x = self.y = 0.0
-        self.gap = 0
+        self.x = self.y = 0.0   # on the block edge
+        self.end_x = 0.0        # where the wire takes over from the stub
         self.net = None
-        self.slot_x = 0.0
+        self.tag = None         # text shown instead of a wire
 
 
 class Block:
-    def __init__(self, inst, module, is_boundary_port=False):
+    def __init__(self, inst, module, gate=None):
         self.inst = inst
         self.module = module
-        self.layer = 0
+        self.gate = gate        # "2:1" / "logic" for a symbol made from an assign, else None
         self.x = self.y = 0.0
         self.w = self.h = 0.0
+        self.pad_l = self.pad_r = STUB
         self.pins = []
 
 
 def build_nets(top_name, model):
+    """Blocks with their pins, the top module's own pins, and every net's pins."""
     top = model["modules"][top_name]
     modules = model["modules"]
     blocks = {i["name"]: Block(i["name"], i["type"]) for i in top["instances"]}
     parent_pins = []
     for port in top["ports"]:
-        pin = Pin("parent", port, "right_boundary" if port["dir"] != "in" else "left_boundary")
+        pin = Pin("parent", port, "left_boundary" if left_side(port) else "right_boundary")
         pin.net = port["name"]
         parent_pins.append(pin)
-    bound = {}
-    for b in top["bindings"]:
-        bound[(b["inst"], b["port"])] = b["net"]
+    bound = {(b["inst"], b["port"]): b["net"] for b in top["bindings"]}
     for name, block in blocks.items():
-        ordered_ports = sorted(modules[block.module]["ports"], key=pin_tier)
-        for port in ordered_ports:
+        for port in sorted(modules[block.module]["ports"], key=pin_tier):
             pin = Pin(name, port, "left" if left_side(port) else "right")
             pin.net = bound.get((name, port["name"]))
             block.pins.append(pin)
-    return blocks, parent_pins
-
-
-def net_pins(blocks, parent_pins, assigns=None):
-    all_nets = {}
-    for pin in parent_pins:
+    nets = {}
+    for pin in parent_pins + [p for b in blocks.values() for p in b.pins]:
         if pin.net:
-            all_nets.setdefault(pin.net, []).append(pin)
-    for block in blocks.values():
-        for pin in block.pins:
-            if pin.net:
-                all_nets.setdefault(pin.net, []).append(pin)
-    # Direct pin-to-pin nets
-    nets = {net: pins for net, pins in all_nets.items() if len(pins) > 1}
-    # Combinational assign / MUX bridges: only link an unwired child-block pin to an unwired boundary port (or another unwired child pin)
-    assign_meta = {}
-    for a in (assigns or []):
-        dst_pins = all_nets.get(a["dst"], [])
-        if len(dst_pins) != 1:
+            nets.setdefault(pin.net, []).append(pin)
+    assigned = add_assigns(blocks, nets, top.get("assigns") or [])
+    return blocks, parent_pins, nets, assigned
+
+
+def net_source(pins):
+    """The pin a net's wires start from, or None when nothing drawn drives it."""
+    child = [p for p in pins if p.side == "right" and p.port["dir"] in ("out", "inout")]
+    child.sort(key=lambda p: p.port["dir"] != "out")
+    return child[0] if child else next((p for p in pins if p.side == "left_boundary"), None)
+
+
+def add_assigns(blocks, nets, assigns):
+    """Link nets joined by `assign`: one source extends the source net (dashed), more go through a gate."""
+    assigned = set()
+    by_dst = {}
+    for a in assigns:
+        by_dst.setdefault(a["dst"], []).append(a)
+    original = {net: list(pins) for net, pins in nets.items()}
+    for dst, entries in by_dst.items():
+        dst_pins = original.get(dst)
+        if not dst_pins or net_source(dst_pins):
             continue
-        dst_pin = dst_pins[0]
-        for src in a["srcs"]:
-            src_pins = all_nets.get(src, [])
-            if len(src_pins) != 1:
+        width = max(p.port["width"] or 1 for p in dst_pins)
+        dst_is_top = all(p.owner == "parent" for p in dst_pins)
+        srcs = []
+        for src in dict.fromkeys(s for a in entries for s in a["srcs"]):
+            pins = original.get(src, [])
+            source = net_source(pins)
+            # A width change means a slice, compare or concatenation, not a pass-through
+            if source is None or (source.port["width"] or 1) != width:
                 continue
-            src_pin = src_pins[0]
-            # Never bridge boundary-to-boundary or self-to-self; require at least one child block pin
-            if src_pin is dst_pin or (src_pin.owner == "parent" and dst_pin.owner == "parent"):
+            if dst_is_top and all(p.owner == "parent" for p in pins):
                 continue
-            # Skip wide status-concatenation readback registers whose width differs from a 1-bit tap
-            sw, dw = src_pin.port.get("width") or 1, dst_pin.port.get("width") or 1
-            if sw != dw:
-                continue
-            vname = f"{src}->{a['dst']}"
-            if vname not in nets:
-                nets[vname] = [src_pin, dst_pin]
-                assign_meta[vname] = {"src": src, "dst": a["dst"], "mux": a.get("mux", False), "mux_n": a.get("mux_n", 2), "sel": a.get("sel")}
-    return nets, assign_meta
+            srcs.append(src)
+        if not srcs:
+            continue
+        mux = len(entries) == 1 and entries[0].get("mux")
+        if len(srcs) == 1 and all(a.get("plain", not a.get("mux")) for a in entries):
+            nets[srcs[0]] += dst_pins
+            assigned |= {id(p) for p in dst_pins}
+            nets.pop(dst)
+            continue
+        gate = Block(f"assign {dst}", None, gate=f"{entries[0].get('mux_n', 2)}:1" if mux else "logic")
+        blocks[gate.inst] = gate
+        for src in srcs:
+            port = {"name": src, "dir": "in", "width": width, "array": None, "count": 0, "clock": False}
+            pin = Pin(gate.inst, port, "left")
+            pin.net = src
+            gate.pins.append(pin)
+            nets[src].append(pin)
+        port = {"name": dst, "dir": "out", "width": width, "array": None, "count": 0, "clock": False}
+        pin = Pin(gate.inst, port, "right")
+        pin.net = dst
+        gate.pins.append(pin)
+        nets[dst] = dst_pins + [pin]
+    return assigned
 
 
-def is_driver(pin):
-    if pin.owner == "parent":
-        return pin.port["dir"] in ("in", "inout")
-    return pin.port["dir"] in ("out", "inout")
+def net_style(net, pins, block_clk):
+    clock = any(p.port["clock"] for p in pins)
+    reset = not clock and (is_reset(net) or any(is_reset(p.port["name"]) for p in pins))
+    domains = {block_clk[p.owner] for p in pins if p.owner in block_clk}
+    cdc = not clock and not reset and len(domains) > 1
+    return "clk" if clock else "rst" if reset else "cdc" if cdc else ""
 
 
-def assign_layers(blocks, nets):
-    edges = set()
-    for pins in nets.values():
-        for d in pins:
-            if d.owner == "parent" or not is_driver(d):
-                continue
-            for l in pins:
-                if l.owner not in ("parent", d.owner) and (l.port["dir"] in ("in", "inout")):
-                    edges.add((d.owner, l.owner))
-    for _ in range(len(blocks) + 1):
-        changed = False
-        for src, dst in edges:
-            if blocks[dst].layer < blocks[src].layer + 1 and blocks[src].layer < len(blocks):
-                blocks[dst].layer = blocks[src].layer + 1
-                changed = True
-        if not changed:
-            break
-    layers = {}
+def clock_domains(blocks):
+    domains = {}
     for block in blocks.values():
-        layers.setdefault(block.layer, []).append(block)
-    return [layers[k] for k in sorted(layers)]
+        clks = sorted({p.net for p in block.pins if p.port["clock"] and p.net})
+        if clks:
+            domains[block.inst] = clks[0]
+    return domains
 
 
-def order_layers(layers, nets):
-    position = {}
-    for column in layers:
-        for i, block in enumerate(column):
-            position[block.inst] = i
-    for _ in range(2):
-        for column in layers:
-            def barycenter(block):
-                values = []
-                for pin in block.pins:
-                    for other in nets.get(pin.net, []):
-                        if other.owner not in ("parent", block.inst):
-                            values.append(position[other.owner])
-                return sum(values) / len(values) if values else position[block.inst]
-            column.sort(key=barycenter)
-            for i, block in enumerate(column):
-                position[block.inst] = i
+def columns_of(blocks, nets):
+    """Longest-path columns over driver -> load edges, ignoring edges that close a loop."""
+    succ = {name: [] for name in blocks}
+    fed = set()
+    for pins in nets.values():
+        source = net_source(pins)
+        if source is None or source.owner == "parent":
+            continue
+        for pin in pins:
+            if pin.owner not in ("parent", source.owner) and pin.owner not in succ[source.owner]:
+                succ[source.owner].append(pin.owner)
+                fed.add(pin.owner)
+    state, order, forward = {}, [], {name: [] for name in blocks}
 
+    for root in sorted(blocks, key=lambda n: n in fed):
+        if root in state:
+            continue
+        state[root] = "open"
+        stack = [(root, iter(succ[root]))]
+        while stack:
+            name, targets = stack[-1]
+            target = next(targets, None)
+            if target is None:
+                state[name] = "done"
+                order.append(name)
+                stack.pop()
+            elif state.get(target) != "open":
+                forward[name].append(target)
+                if target not in state:
+                    state[target] = "open"
+                    stack.append((target, iter(succ[target])))
+    depth = dict.fromkeys(blocks, 0)
+    for name in reversed(order):
+        for target in forward[name]:
+            depth[target] = max(depth[target], depth[name] + 1)
+    # A block fed by nothing sits right before its first load instead of far left
+    for name in order:
+        if name not in fed and forward[name]:
+            depth[name] = min(depth[t] for t in forward[name]) - 1
+    columns = {}
+    for name in blocks:
+        columns.setdefault(depth[name], []).append(blocks[name])
+    return [columns[d] for d in sorted(columns)]
+
+
+def split_columns(columns, max_h):
+    """Break columns taller than max_h into neighbours."""
+    out = []
+    for column in columns:
+        total = sum(b.h + BLOCK_GAP for b in column)
+        parts = min(len(column), math.ceil(total / max_h))
+        chunk, used = [], 0
+        for block in column:
+            if chunk and used + block.h / 2 > total / parts:
+                out.append(chunk)
+                chunk, used = [], 0
+            chunk.append(block)
+            used += block.h + BLOCK_GAP
+        out.append(chunk)
+    return out
+
+
+def split_rows(columns, n_rows):
+    """Fold the column sequence into n_rows rows of similar width."""
+    widths = [max(b.w for b in c) + 220 for c in columns]
+    target = sum(widths) / n_rows
+    rows, used = [[]], 0
+    for column, width in zip(columns, widths):
+        if rows[-1] and used + width / 2 > target and len(rows) < n_rows:
+            rows.append([])
+            used = 0
+        rows[-1].append(column)
+        used += width
+    return rows
+
+
+def label_of(net, pins, style):
+    width = max(p.port["width"] or 1 for p in pins)
+    return net + (f" /{width}" if width > 1 else "") + (" [CDC]" if style == "cdc" else "")
+
+
+def plan_wires(rows, span, blocks, parent_pins, nets, assigned, styles):
+    """Decide per net what is wired inside a row and what is joined by name tag.
+
+    Wires reaching over more than `span` columns become tags too.
+    """
+    col_of = {b.inst: c for row in rows for c, column in enumerate(row, 1) for b in column}
+    row_of = {b.inst: r for r, row in enumerate(rows) for column in row for b in column}
+    pin_row, edges, tags, labels = {}, [], {}, {}
+    for net, pins in nets.items():
+        source = net_source(pins)
+        loads = [p for p in pins if p is not source]
+        if source is None or not loads:
+            continue
+        if source.owner == "parent":
+            source_row = min((row_of[p.owner] for p in loads if p.owner != "parent"), default=0)
+        else:
+            source_row = row_of[source.owner]
+        pin_row[id(source)] = source_row
+        by_name = len(pins) > MAX_WIRED_PINS or (styles[net] in ("clk", "rst") and len(loads) > 1)
+        text = label_of(net, pins, styles[net])
+        wired = 0
+        for load in loads:
+            row = source_row if load.owner == "parent" else row_of[load.owner]
+            pin_row[id(load)] = row
+            a = 0 if source.owner == "parent" else col_of[source.owner]
+            b = len(rows[row]) + 1 if load.owner == "parent" else col_of[load.owner]
+            if by_name or row != source_row or not -span < b - a <= span:
+                tags[id(load)] = (text, styles[net])
+            else:
+                edges.append((net, source, load, id(load) in assigned))
+                wired += 1
+        if not wired:
+            tags[id(source)] = (text, styles[net])
+        elif source.owner != "parent" or wired < len(loads):
+            labels[id(source)] = text
+    for net, pins in nets.items():
+        if net_source(pins) is None and len(pins) > 1:
+            for pin in pins:
+                tags[id(pin)] = (label_of(net, pins, styles[net]), styles[net])
+    wired_ids = {id(p) for _, s, l, _ in edges for p in (s, l)}
+    for pin in [p for b in blocks.values() for p in b.pins]:
+        if pin.net and id(pin) not in wired_ids and id(pin) not in tags:
+            text = pin.net if len(pin.net) <= 36 else pin.net[:35] + "…"
+            tags[id(pin)] = (text, "inet")
+    if blocks:
+        for pin in parent_pins:
+            if id(pin) not in wired_ids and id(pin) not in tags:
+                tags[id(pin)] = ("internal", "inet")
+    # Boundary pins without a wire fill whichever row is shortest on that side
+    heights = [max(sum(b.h + BLOCK_GAP for b in c) for c in row) if row else 0 for row in rows]
+    for side in ("left_boundary", "right_boundary"):
+        used = [0.0] * len(rows)
+        mine = [p for p in parent_pins if p.side == side]
+        for pin in mine:
+            if id(pin) in wired_ids:
+                used[pin_row[id(pin)]] += ROW
+        for pin in mine:
+            if id(pin) not in wired_ids:
+                row = next((r for r in range(len(rows)) if used[r] + ROW <= heights[r]),
+                           min(range(len(rows)), key=lambda r: used[r] - heights[r]))
+                pin_row[id(pin)] = row
+                used[row] += ROW
+    return edges, tags, labels, pin_row
+
+
+def elk_graph(row_index, row, parent_pins, edges, tags, labels, pin_row):
+    """One row as an ELK graph. Stubs, labels and tags live inside the node, so wires never cross them."""
+    def pad(pins):
+        need = [STUB]
+        for pin in pins:
+            if id(pin) in tags:
+                need.append(STUB + len(tags[id(pin)][0]) * TAG_CHAR_W + 16)
+            elif id(pin) in labels:
+                need.append(18 + len(labels[id(pin)]) * TAG_CHAR_W)
+        return max(need)
+
+    def port(pin, x, y, side):
+        return {"id": str(id(pin)), "x": x, "y": y, "width": 0, "height": 0, "layoutOptions": {"elk.port.side": side}}
+
+    children, pads = [], {}
+    for col, column in enumerate(row):
+        for block in column:
+            left = [p for p in block.pins if p.side == "left"]
+            right = [p for p in block.pins if p.side == "right"]
+            pl, pr = pad(left), pad(right)
+            pads[block.inst] = (pl, pr)
+            total = pl + block.w + pr
+            ports = [port(p, 0, pin_offset(block, i, len(left)), "WEST") for i, p in enumerate(left)]
+            ports += [port(p, total, pin_offset(block, i, len(right)), "EAST") for i, p in enumerate(right)]
+            children.append({"id": "b:" + block.inst, "width": total, "height": block.h, "ports": ports,
+                             "layoutOptions": {"elk.portConstraints": "FIXED_POS",
+                                               "elk.partitioning.partition": str(col + 1)}})
+    for side, partition in (("left_boundary", 0), ("right_boundary", len(row) + 1)):
+        mine = [p for p in parent_pins if p.side == side]
+        width = pad(mine) + 14
+        for pin in mine:
+            if pin_row.get(id(pin), 0) == row_index:
+                at = (width, "EAST") if side == "left_boundary" else (0, "WEST")
+                children.append({"id": f"p:{id(pin)}", "width": width, "height": ROW - PORT_GAP,
+                                 "ports": [port(pin, at[0], (ROW - PORT_GAP) / 2, at[1])],
+                                 "layoutOptions": {"elk.portConstraints": "FIXED_POS",
+                                                   "elk.spacing.individual": f"elk.spacing.nodeNode:{PORT_GAP}",
+                                                   "elk.partitioning.partition": str(partition)}})
+    ids = {p["id"] for c in children for p in c["ports"]}
+    graph = {"id": "root", "layoutOptions": ELK_OPTIONS, "children": children,
+             "edges": [{"id": str(i), "sources": [str(id(s))], "targets": [str(id(l))]}
+                       for i, (_, s, l, _) in enumerate(edges) if str(id(s)) in ids]}
+    return graph, pads
+
+
+def pin_offset(block, index, count):
+    if block.gate:
+        return block.h * (index + 1) / (count + 1)
+    return HEADER + ROW * (index + 0.5)
+
+
+def run_elk(graphs):
+    node = shutil.which("node")
+    if not node:
+        raise SystemExit("Diagram layout needs Node.js (`node` on PATH)")
+    proc = subprocess.run([node, "-e", ELK_RUNNER, str(ELK_JS)], input=json.dumps(graphs),
+                          capture_output=True, text=True, encoding="utf-8")
+    if proc.returncode:
+        raise SystemExit(f"ELK layout failed: {proc.stderr.strip()[-600:]}")
+    return json.loads(proc.stdout)
+
+
+def candidate_foldings(blocks, nets):
+    """Different ways to break the design into rows of columns."""
+    if not blocks:
+        return [[[]]]
+    columns = columns_of(blocks, nets)
+    area = sum((b.w + 220) * (b.h + BLOCK_GAP) for b in blocks.values())
+    tallest = max(b.h for b in blocks.values()) + BLOCK_GAP
+    seen, out = set(), []
+    for scale in (0.35, 0.6, 1.0, 100):
+        cols = split_columns(columns, max(tallest, scale * math.sqrt(area)))
+        for n_rows in range(1, min(len(cols), 8) + 1):
+            rows = split_rows(cols, n_rows)
+            key = str([[[b.inst for b in c] for c in row] for row in rows])
+            if key not in seen:
+                seen.add(key)
+                out.append(rows)
+    # Rough size first, so only the promising shapes reach ELK
+    def rough(rows):
+        w = max(sum(max(b.w for b in c) + 260 for c in row) for row in rows) + 300
+        h = sum(max(sum(b.h + BLOCK_GAP for b in c) for c in row) + ROW_GAP for row in rows)
+        return abs(math.log(w / h / DEFAULT_ASPECT)), len(rows)
+    return sorted(out, key=rough)[:6]
+
+
+def count_crossings(graph):
+    """How often wires of different sources cross in one laid-out row."""
+    across, down = [], []
+    for edge in graph["edges"]:
+        section = edge["sections"][0]
+        path = [section["startPoint"], *section.get("bendPoints", []), section["endPoint"]]
+        for a, b in zip(path, path[1:]):
+            if abs(a["y"] - b["y"]) < 0.5:
+                across.append((a["y"], min(a["x"], b["x"]), max(a["x"], b["x"]), edge["sources"][0]))
+            else:
+                down.append((a["x"], min(a["y"], b["y"]), max(a["y"], b["y"]), edge["sources"][0]))
+    across, down = sorted(set(across)), set(down)
+    ys = [seg[0] for seg in across]
+    return sum(1 for x, top, bottom, net in down
+               for y, lo, hi, other in across[bisect.bisect_right(ys, top):bisect.bisect_left(ys, bottom)]
+               if lo < x < hi and other != net)
+
+
+def layout(top_name, model, aspect=None):
+    key = (top_name, id(model), aspect)
+    if key not in _plans:
+        _plans[key] = compute_layout(top_name, model, aspect)
+    return _plans[key]
+
+
+def compute_layout(top_name, model, aspect):
+    blocks, parent_pins, nets, assigned = build_nets(top_name, model)
+    domains = clock_domains(blocks)
+    styles = {net: net_style(net, pins, domains) for net, pins in nets.items()}
+    for block in blocks.values():
+        left = [p for p in block.pins if p.side == "left"]
+        right = [p for p in block.pins if p.side == "right"]
+        if block.gate:
+            block.w, block.h = 40, max(30, 18 * len(left) + 12)
+            continue
+        text = lambda pins: max([len((pin_label(p.port) + " " + pin_suffix(p.port)).strip()) for p in pins] or [0]) * CHAR_W
+        title = max(len(block.inst), len(block.module) + 2) * 7.6
+        block.w = max(140, text(left) + text(right) + 48, title + 28)
+        block.h = HEADER + max(len(left), len(right), 1) * ROW + 8
+
+    candidates = []
+    for rows in candidate_foldings(blocks, nets):
+        previous = None
+        for span in (99, 2, 1):
+            edges, tags, labels, pin_row = plan_wires(rows, span, blocks, parent_pins, nets, assigned, styles)
+            if len(edges) == previous:
+                continue
+            previous = len(edges)
+            graphs = [elk_graph(r, row, parent_pins, edges, tags, labels, pin_row) for r, row in enumerate(rows)]
+            candidates.append((rows, edges, tags, labels, graphs))
+    laid = iter(run_elk([g for c in candidates for g, _ in c[4]]))
+    best = None
+    for rows, edges, tags, labels, graphs in candidates:
+        results = [next(laid) for _ in graphs]
+        width = max(g["width"] for g in results)
+        height = sum(g["height"] for g in results) + ROW_GAP * (len(results) - 1)
+        off = abs(math.log((width + 200) / (height + 100) / (aspect or DEFAULT_ASPECT)))
+        possible = sum(len(pins) - 1 for net, pins in nets.items() if net_source(pins) and len(pins) <= MAX_WIRED_PINS
+                       and (len(pins) == 2 or styles[net] not in ("clk", "rst")))
+        cut = 1 - len(edges) / possible if possible else 0
+        tangle = sum(count_crossings(g) for g in results) / max(1, len(edges))
+        score = 3.0 * max(0.0, off - (0.1 if aspect else 0.45)) + 1.5 * cut + 0.4 * math.log(width * height) + 0.25 * tangle
+        if best is None or score < best[0]:
+            best = (score, results, edges, tags, labels, [p for _, p in graphs])
+    _, results, edges, tags, labels, pads = best
+    return place(blocks, parent_pins, nets, styles, domains, results, edges, tags, labels, pads)
+
+
+def place(blocks, parent_pins, nets, styles, domains, results, edges, tags, labels, pads):
+    """Turn ELK coordinates into final positions, stacking the rows."""
+    port_text = lambda p: (pin_label(p.port) + " " + width_label(p.port["width"])).strip()
+    text_w = lambda side: max([len(port_text(p)) for p in parent_pins if p.side == side] or [0]) * 7.4 + 34
+    x0, y0 = MARGIN + text_w("left_boundary"), MARGIN + 26
+    x1 = x0 + max([g["width"] for g in results] + [160])
+    pins = {str(id(p)): p for p in parent_pins + [p for b in blocks.values() for p in b.pins]}
+    wires = {}
+    y = y0 + 16
+    for graph, row_pads in zip(results, pads):
+        for child in graph["children"]:
+            cx, cy = x0 + child["x"], y + child["y"]
+            if child["id"].startswith("b:"):
+                block = blocks[child["id"][2:]]
+                block.pad_l, block.pad_r = row_pads[block.inst]
+                block.x, block.y = cx + block.pad_l, cy
+                for port in child["ports"]:
+                    pin = pins[port["id"]]
+                    pin.y = cy + port["y"]
+                    pin.end_x = cx + port["x"]
+                    pin.x = block.x if pin.side == "left" else block.x + block.w
+            else:
+                pin = pins[child["id"][2:]]
+                pin.y = cy + child["ports"][0]["y"]
+                pin.x = x0 if pin.side == "left_boundary" else x1
+                pin.end_x = cx + child["ports"][0]["x"]
+        for edge in graph["edges"]:
+            net, source, load, dashed = edges[int(edge["id"])]
+            section = edge["sections"][0]
+            path = [section["startPoint"], *section.get("bendPoints", []), section["endPoint"]]
+            wires.setdefault(net, []).append({
+                "source": source, "load": load, "dashed": dashed,
+                "points": [(x0 + p["x"], y + p["y"]) for p in path],
+                "dots": [(x0 + p["x"], y + p["y"]) for p in edge.get("junctionPoints", [])]})
+        y += graph["height"] + ROW_GAP
+    y1 = y - ROW_GAP + 16
+    for pin in pins.values():
+        pin.tag = tags.get(str(id(pin))) or tags.get(id(pin))
+    return {"blocks": blocks, "parent_pins": parent_pins, "nets": nets, "styles": styles, "domains": domains,
+            "wires": wires, "labels": labels, "bx0": x0, "bx1": x1, "by0": y0, "by1": y1,
+            "width": x1 + text_w("right_boundary") + MARGIN, "height": y1 + MARGIN}
+
+
+def wire_overlaps(plan):
+    """Pairs of different nets drawn on top of each other. Readers would take these for connections."""
+    lines = {}
+    for net, routes in plan["wires"].items():
+        for route in routes:
+            for (ax, ay), (bx, by) in zip(route["points"], route["points"][1:]):
+                if abs(ay - by) < 0.5:
+                    lines.setdefault("h", []).append((ay, min(ax, bx), max(ax, bx), net))
+                else:
+                    lines.setdefault("v", []).append((ax, min(ay, by), max(ay, by), net))
+    found = set()
+    for group in lines.values():
+        group.sort()
+        for i, (pos, lo, hi, net) in enumerate(group):
+            for pos2, lo2, hi2, net2 in group[i + 1:]:
+                if pos2 - pos >= 2:
+                    break
+                if net != net2 and min(hi, hi2) - max(lo, lo2) > 1:
+                    found.add(tuple(sorted((net, net2))))
+    return sorted(found)
 
 
 def parse_aspect(text):
@@ -239,237 +630,31 @@ def parse_aspect(text):
     return val
 
 
-def fold_layers(layers, max_cols):
-    """Group ordered layers into at most max_cols columns, preserving left-to-right order."""
-    if not layers or max_cols is None or max_cols >= len(layers):
-        return layers
-    cols = [[] for _ in range(max_cols)]
-    n = len(layers)
-    for i, column in enumerate(layers):
-        bucket = min(max_cols - 1, (i * max_cols) // n)
-        cols[bucket].extend(column)
-    return [c for c in cols if c]
-
-def layout(top_name, model, max_cols=None):
-    blocks, parent_pins = build_nets(top_name, model)
-    nets, assign_meta = net_pins(blocks, parent_pins, model["modules"][top_name].get("assigns"))
-    layers = assign_layers(blocks, nets) if blocks else []
-    layers = fold_layers(layers, max_cols)
-    order_layers(layers, nets)
-
-    for block in blocks.values():
-        left = [p for p in block.pins if p.side == "left"]
-        right = [p for p in block.pins if p.side == "right"]
-        lw = max([len(pin_label(p.port) + " " + pin_suffix(p.port)) for p in left] or [0]) * CHAR_W
-        rw = max([len(pin_label(p.port) + " " + pin_suffix(p.port)) for p in right] or [0]) * CHAR_W
-        title = max(len(block.inst), len(block.module) + 2) * 7.4
-        block.w = max(176, lw + rw + 64, title + 36)
-        block.h = HEADER + max(len(left), len(right), 1) * ROW + 14
-
-    left_ports = [p for p in parent_pins if p.side == "left_boundary"]
-    right_ports = [p for p in parent_pins if p.side == "right_boundary"]
-    K = len(layers)
-
-    # gap bookkeeping: gap g sits left of layer g; gap K sits right of the last layer
-    def pin_gap(pin):
-        if pin.owner == "parent":
-            return 0 if pin.side == "left_boundary" else K
-        layer = blocks[pin.owner].layer_index
-        return layer if pin.side == "left" else layer + 1
-
-    for j, column in enumerate(layers):
-        for block in column:
-            block.layer_index = j
-    slots = {}
-    for net, pins in nets.items():
-        for pin in pins:
-            pin.gap = pin_gap(pin)
-            slots.setdefault(pin.gap, [])
-            if net not in slots[pin.gap]:
-                slots[pin.gap].append(net)
-
-    def port_text(pin):
-        return (pin_label(pin.port) + " " + width_label(pin.port["width"])).strip()
-
-    label_left = max([len(port_text(p)) for p in left_ports] or [0]) * 7.4 + 34
-    label_right = max([len(port_text(p)) for p in right_ports] or [0]) * 7.4 + 34
-    lane_nets = {net for net, pins in nets.items() if len({p.gap for p in pins}) > 1}
-    label_need = {}
-    for net, pins in nets.items():
-        if net in lane_nets:
-            continue
-        driver = next((p for p in pins if is_driver(p)), pins[0])
-        width = max([(p.port["width"] or 1) for p in pins])
-        if net in assign_meta and assign_meta[net]["mux"]:
-            am = assign_meta[net]
-            need = STUB + (len(am["src"]) + len(am["dst"])) * 6.8 + 66
-        else:
-            text = net + (" " + width_label(width) if width > 1 else "")
-            need = STUB + len(text) * 6.8 + 24
-        label_need[driver.gap] = max(label_need.get(driver.gap, 0), need)
-    wired_ids = {id(q) for ps in nets.values() for q in ps}
-    for block in blocks.values():
-        for pin in block.pins:
-            if pin.net is not None and id(pin) not in wired_ids:
-                g = pin_gap(pin)
-                need = STUB + len(pin.net) * 6.2 + 18
-                label_need[g] = max(label_need.get(g, 0), need)
-    if blocks:
-        for pin in parent_pins:
-            if id(pin) not in wired_ids:
-                g = pin_gap(pin)
-                need = STUB + len("internal") * 6.2 + 24
-                label_need[g] = max(label_need.get(g, 0), need)
-    gap_w = [max(76, label_need.get(g, 0)) + SLOT * len(slots.get(g, [])) for g in range(K + 1)]
-    if K == 0:
-        gap_w = [80]
-
-    col_w = [max(b.w for b in column) for column in layers]
-    x = MARGIN + label_left
-    boundary_x0 = x
-    gap_x = []
-    for g in range(K + 1):
-        gap_x.append(x)
-        x += gap_w[g]
-        if g < K:
-            for block in layers[g]:
-                block.x = x + (col_w[g] - block.w) / 2
-            x += col_w[g]
-    boundary_x1 = x if K else boundary_x0 + gap_w[0]
-    if K == 0:
-        gap_x = [boundary_x0]
-        boundary_x1 = boundary_x0 + gap_w[0]
-
-    # lanes: nets whose pins use more than one channel x run through a horizontal lane above the blocks
-    def slot_x(net, gap):
-        return gap_x[gap] + 22 + SLOT * slots[gap].index(net)
-
-    lanes = []
-    for net, pins in nets.items():
-        xs = {slot_x(net, p.gap) for p in pins}
-        for pin in pins:
-            pin.slot_x = slot_x(net, pin.gap)
-        if net in lane_nets:
-            lanes.append((min(xs), max(xs), net))
-    # widest spans on top so a drop line crosses as few lanes as possible
-    lanes.sort(key=lambda lane: (-(lane[1] - lane[0]), lane[0]))
-    lane_y0 = 0
-    lane_index = {net: i for i, (_, _, net) in enumerate(lanes)}
-
-    body_h = max([sum(b.h for b in column) + 46 * (len(column) - 1) for column in layers] or [0])
-    port_rows = max(len(left_ports), len(right_ports), 1) * ROW + 20
-    body_h = max(body_h, port_rows, 80)
-    boundary_y0 = MARGIN + 26
-    lane_band = (len(lanes) + 1) * LANE_PITCH + 14
-    body_y0 = boundary_y0 + lane_band
-    boundary_y1 = body_y0 + body_h + 32
-
-    for column in layers:
-        stack = sum(b.h for b in column) + 46 * (len(column) - 1)
-        y = body_y0 + (body_h - stack) / 2
-        for block in column:
-            block.y = y
-            y += block.h + 46
-
-    for block in blocks.values():
-        li = ri = 0
-        for pin in block.pins:
-            if pin.side == "left":
-                pin.x = block.x
-                pin.y = block.y + HEADER + ROW * (li + 0.5)
-                li += 1
-            else:
-                pin.x = block.x + block.w
-                pin.y = block.y + HEADER + ROW * (ri + 0.5)
-                ri += 1
-
-    def spread(ports, x_edge):
-        n = len(ports)
-        wanted = []
-        for i, pin in enumerate(ports):
-            ys = [o.y for ps in nets.values() if pin in ps for o in ps if o.owner != "parent"]
-            wanted.append(sum(ys) / len(ys) if ys else body_y0 + body_h * (i + 0.5) / n)
-        order = sorted(range(n), key=lambda i: wanted[i])
-        floor = body_y0 + ROW / 2
-        for i in order:
-            ports[i].x = x_edge
-            ports[i].y = max(wanted[i], floor)
-            floor = ports[i].y + ROW
-
-    spread(left_ports, boundary_x0)
-    spread(right_ports, boundary_x1)
-    lowest = max([p.y for p in parent_pins] or [0])
-    boundary_y1 = max(boundary_y1, lowest + ROW)
-
-    return {
-        "blocks": blocks, "parent_pins": parent_pins, "nets": nets, "assign_meta": assign_meta, "layers": layers,
-        "lanes": lanes, "lane_index": lane_index, "lane_y0": boundary_y0 + 22,
-        "bx0": boundary_x0, "bx1": boundary_x1, "by0": boundary_y0, "by1": boundary_y1,
-        "label_right": label_right, "slot_x": slot_x,
-    }
+def points_attr(points):
+    return " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
 
 
-def pin_ends(pin):
-    """(box-edge point, stub-end point) for a pin."""
-    if pin.owner == "parent":
-        return (pin.x, pin.y), (pin.x, pin.y)
-    if pin.side == "left":
-        return (pin.x, pin.y), (pin.x - STUB, pin.y)
-    return (pin.x, pin.y), (pin.x + STUB, pin.y)
+def tag_svg(pin, x, going_right):
+    """Net name at the end of a stub: a boxed tag joins pins by name, plain italics are internal nets."""
+    text, style = pin.tag
+    y = pin.y
+    if style == "inet":
+        return (f'<text class="inet" x="{x + (4 if going_right else -4):.1f}" y="{y + 3.5:.1f}" '
+                f'text-anchor="{"start" if going_right else "end"}">{html.escape(text)}</text>')
+    width = len(text) * TAG_CHAR_W + 10
+    left = x if going_right else x - width
+    return (f'<rect class="tag {style}" x="{left:.1f}" y="{y - 7.5:.1f}" width="{width:.1f}" height="15" rx="3"/>'
+            f'<text class="net {"net-" + style if style else ""}" x="{left + 5:.1f}" y="{y + 3.5:.1f}">{html.escape(text)}</text>')
 
-
-def route(net, pins, plan):
-    """Polylines (list of point lists) for one net."""
-    lane = plan["lane_index"].get(net)
-    segs = []
-    xs = {p.slot_x for p in pins}
-    if lane is None:
-        trunk_x = next(iter(xs))
-        ys = []
-        for pin in pins:
-            _, end = pin_ends(pin)
-            segs.append([end, (trunk_x, end[1])])
-            ys.append(end[1])
-        if len(ys) > 1 and max(ys) > min(ys):
-            segs.append([(trunk_x, min(ys)), (trunk_x, max(ys))])
-        return segs
-    lane_y = plan["lane_y0"] + LANE_PITCH * lane
-    all_x = []
-    for pin in pins:
-        _, end = pin_ends(pin)
-        segs.append([end, (pin.slot_x, end[1]), (pin.slot_x, lane_y)])
-        all_x.append(pin.slot_x)
-    segs.append([(min(all_x), lane_y), (max(all_x), lane_y)])
-    return segs
-
-
-
-def choose_plan(top_name, model, aspect=None):
-    base = layout(top_name, model)
-    if not aspect or len(base["layers"]) <= 1:
-        return base
-    best_plan = base
-    best_err = float("inf")
-    for cols in range(1, len(base["layers"]) + 1):
-        cand = layout(top_name, model, max_cols=cols)
-        w = cand["bx1"] + cand["label_right"] + MARGIN
-        h = cand["by1"] + MARGIN + 20
-        err = abs(math.log((w / h) / aspect))
-        if err < best_err:
-            best_err = err
-            best_plan = cand
-    return best_plan
 
 def svg_for(top_name, model, aspect=None, theme="light"):
     th = THEMES[theme]
-    plan = choose_plan(top_name, model, aspect=aspect)
-    blocks, parent_pins, nets, assign_meta = plan["blocks"], plan["parent_pins"], plan["nets"], plan["assign_meta"]
-    wired_pins = {id(p) for ps in nets.values() for p in ps}
+    plan = layout(top_name, model, aspect)
+    blocks, parent_pins, nets, styles = plan["blocks"], plan["parent_pins"], plan["nets"], plan["styles"]
     out = []
     add = out.append
     by0, by1, bx0, bx1 = plan["by0"], plan["by1"], plan["bx0"], plan["bx1"]
-    nat_w = bx1 + plan["label_right"] + MARGIN
-    nat_h = by1 + MARGIN + 20
+    nat_w, nat_h = plan["width"], plan["height"]
     width, height = nat_w, nat_h
     ox = oy = 0.0
     if aspect:
@@ -482,37 +667,39 @@ def svg_for(top_name, model, aspect=None, theme="light"):
     add(f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" '
         f'viewBox="0 0 {width:.0f} {height:.0f}" role="img" aria-label="{html.escape(top_name)} block diagram">')
     add('<defs>'
-        '<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
-        'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>'
+        '<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" '
+        'markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>'
         '</defs>')
     add(f'<style>'
         f'.boundary{{fill:{th["boundary_bg"]};stroke:{th["boundary_stroke"]};stroke-width:1.4;stroke-dasharray:7 4}}'
         f'.title{{font:600 14px system-ui,sans-serif;fill:{th["title"]}}}'
         f'.box{{fill:{th["box_bg"]};stroke:{th["box_stroke"]};stroke-width:1.6}}'
         f'.head{{fill:{th["head_bg"]};stroke:{th["box_stroke"]};stroke-width:1.6}}'
+        f'.nosrc{{stroke-dasharray:4 3}}'
         f'.inst{{font:600 13px system-ui,sans-serif;fill:{th["inst"]}}}'
         f'.mod{{font:12px ui-monospace,Menlo,monospace;fill:{th["mod"]}}}'
         f'.pin{{font:11px ui-monospace,Menlo,monospace;fill:{th["pin"]}}}'
         f'.w{{fill:{th["w"]}}}'
         f'.stub{{stroke:{th["box_stroke"]};stroke-width:1.4;fill:none}}'
-        f'.wire{{stroke:{th["wire"]};stroke-width:1.4;fill:none}}'
-        f'.bus{{stroke-width:2.8}}'
+        f'.wire{{stroke:{th["wire"]};stroke-width:1.4;fill:none;stroke-linejoin:round}}'
+        f'.bus{{stroke-width:2.6}}'
         f'.clk{{stroke:{th["clk"]}}}'
         f'.rst{{stroke:{th["rst"]}}}'
         f'.cdc{{stroke:{th["cdc"]};stroke-dasharray:5 3}}'
-        f'.asgn{{stroke:{th["asgn"]};stroke-dasharray:5 3}}'
+        f'.asgn{{stroke-dasharray:5 3}}'
         f'.mux{{fill:{th["mux_bg"]};stroke:{th["box_stroke"]};stroke-width:1.4}}'
-        f'.muxtxt{{font:600 8.5px system-ui,sans-serif;fill:{th["inst"]}}}'
-        f'.net-asgn{{fill:{th["asgn"]}}}'
-        f'.net-cdc{{fill:{th["cdc"]}}}'
+        f'.muxtxt{{font:600 10px system-ui,sans-serif;fill:{th["inst"]}}}'
         f'.slash{{stroke:{th["box_stroke"]};stroke-width:1.5}}'
         f'.inv{{fill:{th["box_bg"]};stroke:{th["box_stroke"]};stroke-width:1.4}}'
-        f'.net{{font:10.5px ui-monospace,Menlo,monospace;fill:{th["wire"]};paint-order:stroke;stroke:{th["boundary_bg"]};stroke-width:3.5px;stroke-linejoin:round}}'
+        f'.net{{font:10.5px ui-monospace,Menlo,monospace;fill:{th["wire"]}}}'
         f'.net-clk{{fill:{th["clk"]}}}'
         f'.net-rst{{fill:{th["rst"]}}}'
-        f'.inet{{font:italic 10px ui-monospace,Menlo,monospace;fill:{th["inet"]};paint-order:stroke;stroke:{th["boundary_bg"]};stroke-width:3px;stroke-linejoin:round}}'
+        f'.net-cdc{{fill:{th["cdc"]}}}'
+        f'.tag{{fill:{th["box_bg"]};stroke-width:1}}'
+        f'.tag:not(.clk):not(.rst):not(.cdc){{stroke:{th["wire"]}}}'
+        f'.inet{{font:italic 10px ui-monospace,Menlo,monospace;fill:{th["inet"]}}}'
         f'.nc{{fill:{th["box_bg"]};stroke:{th["nc"]};stroke-width:1.4}}'
-        f'.dot{{fill:{th["wire"]}}}'
+        f'.dot{{fill:{th["wire"]}}}.dot.clk{{fill:{th["clk"]}}}.dot.rst{{fill:{th["rst"]}}}.dot.cdc{{fill:{th["cdc"]}}}'
         f'.portglyph{{fill:{th["port_bg"]};stroke:{th["box_stroke"]};stroke-width:1.5}}'
         f'.portname{{font:600 12px ui-monospace,Menlo,monospace;fill:{th["inst"]}}}'
         f'</style>')
@@ -524,135 +711,115 @@ def svg_for(top_name, model, aspect=None, theme="light"):
     add(f'<text class="title" x="{bx0:.1f}" y="{by0 - 8:.1f}">{html.escape(top_name)}</text>')
 
     drawn = 0
-    # Detect clock domain per block for multi-clock CDC highlighting
-    block_clk = {}
-    for bname, blk in blocks.items():
-        clks = sorted({p.net for p in blk.pins if p.port["clock"] and p.net})
-        if clks:
-            block_clk[bname] = clks[0]
-    distinct_clks = sorted(set(block_clk.values()))
+    domains = plan["domains"]
+    distinct_clks = sorted(set(domains.values()))
     clk_tints = th["clk_tints"]
     multi_clk = len(distinct_clks) > 1
 
+    pin_cls = {}
     for net, pins in nets.items():
-        clock = any(p.port["clock"] for p in pins)
-        reset = (not clock) and (is_reset(net) or any(is_reset(p.port["name"]) for p in pins))
-        doms = {block_clk[p.owner] for p in pins if p.owner in block_clk}
-        cdc = multi_clk and (not clock) and (not reset) and len(doms) > 1
         bus = any((p.port["width"] or 1) > 1 for p in pins)
-        ameta = assign_meta.get(net)
-        is_mux = bool(ameta and ameta["mux"])
-        cls = "wire" + (" bus" if bus else "") + (" clk" if clock else " rst" if reset else " cdc" if cdc else " asgn" if (ameta and not is_mux) else "")
-        segs = route(net, pins, plan)
-        for seg in segs:
-            points = " ".join(f"{x:.1f},{y:.1f}" for x, y in seg)
-            add(f'<polyline class="{cls}" points="{points}"/>')
-        # junction dots where a trunk or lane has more than two branches
-        if len(pins) > 2:
-            seen = {}
-            for pin in pins:
-                _, end = pin_ends(pin)
-                key = (round(pin.slot_x, 1), round(end[1], 1))
-                seen[key] = seen.get(key, 0) + 1
-            for (x, y), _ in seen.items():
-                add(f'<circle class="dot" cx="{x}" cy="{y}" r="2.6"/>')
-        driver = next((p for p in pins if is_driver(p)), pins[0])
-        _, end = pin_ends(driver)
-        w = max([p["width"] or 1 for p in (q.port for q in pins)])
-        base_lbl = (f"{ameta['src']} (mux)" if ameta["mux"] else f"{ameta['src']} (assign)") if ameta else net
-        label = (f"{base_lbl} /{w}" if w > 1 else base_lbl) + (" [CDC]" if cdc else "")
-        lane = plan["lane_index"].get(net)
-        if lane is None:
-            lx, ly = end[0] + 12 if w > 1 else end[0] + 6, end[1] - 6
-            sx, sy = end[0] + 5, end[1]
-        else:
-            base_x = min(p.slot_x for p in pins)
-            ly = plan["lane_y0"] + LANE_PITCH * lane - 5
-            lx = base_x + 12 if w > 1 else base_x + 4
-            sx, sy = base_x + 7, plan["lane_y0"] + LANE_PITCH * lane
-        if is_mux and lane is None and len(pins) == 2:
-            _, p0 = pin_ends(pins[0])
-            _, p1 = pin_ends(pins[1])
-            xl, xr = (p0[0], p1[0]) if p0[0] <= p1[0] else (p1[0], p0[0])
-            mx = (xl + xr) / 2.0
-            my = p0[1]
-            # Standard IEEE 91 trapezoid MUX: wider left (inputs), narrower right (output)
-            pts = f"{mx - 13:.1f},{my - 10:.1f} {mx + 13:.1f},{my - 6:.1f} {mx + 13:.1f},{my + 6:.1f} {mx - 13:.1f},{my + 10:.1f}"
-            add(f'<polygon class="mux" points="{pts}"/>')
-            mux_lbl = f"{ameta.get('mux_n', 2)}:1"
-            add(f'<text class="muxtxt" x="{mx:.1f}" y="{my + 3:.1f}" text-anchor="middle">{mux_lbl}</text>')
-            if ameta.get("sel"):
-                add(f'<line class="stub" x1="{mx:.1f}" y1="{my - 14:.1f}" x2="{mx:.1f}" y2="{my - 8:.1f}"/>')
-            add(f'<text class="net" x="{mx - 18:.1f}" y="{my - 4:.1f}" text-anchor="end">{html.escape(ameta["src"])}</text>')
-            add(f'<text class="net" x="{mx + 18:.1f}" y="{my - 4:.1f}" text-anchor="start">{html.escape(ameta["dst"])}</text>')
-        else:
-            if w > 1:
-                add(f'<line class="slash" x1="{sx - 3:.1f}" y1="{sy + 4:.1f}" x2="{sx + 3:.1f}" y2="{sy - 4:.1f}"/>')
-            ncls = "net net-clk" if clock else ("net net-rst" if reset else ("net net-cdc" if cdc else ("net net-asgn" if ameta else "net")))
-            add(f'<text class="{ncls}" x="{lx:.1f}" y="{ly:.1f}">{html.escape(label)}</text>')
+        cls = "wire" + (" bus" if bus else "") + (f" {styles[net]}" if styles[net] else "")
+        for pin in pins:
+            pin_cls[id(pin)] = cls
+        routes = plan["wires"].get(net)
+        if not routes:
+            continue
+        add(f'<g data-net="{html.escape(net)}"><title>{html.escape(net)}</title>')
+        for route in routes:
+            add(f'<polyline class="{cls}{" asgn" if route["dashed"] else ""}" points="{points_attr(route["points"])}"/>')
+        for x, y in sorted({(round(x, 1), round(y, 1)) for route in routes for x, y in route["dots"]}):
+            add(f'<circle class="dot {styles[net]}" cx="{x}" cy="{y}" r="3"/>')
+        add('</g>')
 
     for block in blocks.values():
-        add(f'<g data-instance="{html.escape(block.inst)}" data-module="{html.escape(block.module)}">')
-        add(f'<rect class="box" x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{block.h:.1f}" rx="3"/>')
-        tint = clk_tints[distinct_clks.index(block_clk[block.inst]) % len(clk_tints)] if (multi_clk and block.inst in block_clk) else th["head_bg"]
-        add(f'<rect class="head" style="fill:{tint}" x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{HEADER - 6}" rx="3"/>')
-        add(f'<text class="inst" x="{block.x + block.w / 2:.1f}" y="{block.y + 19:.1f}" text-anchor="middle">{html.escape(block.inst)}</text>')
-        add(f'<text class="mod" x="{block.x + block.w / 2:.1f}" y="{block.y + 34:.1f}" text-anchor="middle">: {html.escape(block.module)}</text>')
+        if block.gate:
+            x, y, w, h = block.x, block.y, block.w, block.h
+            add(f'<g data-gate="{html.escape(block.inst)}">')
+            if block.gate == "logic":
+                add(f'<rect class="mux" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="8"/>')
+            else:
+                # IEEE 91 trapezoid MUX: wide input side, narrow output side
+                corners = [(x, y), (x + w, y + h * 0.2), (x + w, y + h * 0.8), (x, y + h)]
+                add(f'<polygon class="mux" points="{points_attr(corners)}"/>')
+            add(f'<text class="muxtxt" x="{x + w / 2:.1f}" y="{y + h / 2 + 3.5:.1f}" text-anchor="middle">{block.gate}</text>')
+        else:
+            nosrc = " nosrc" if model["modules"][block.module].get("blackbox") else ""
+            add(f'<g data-instance="{html.escape(block.inst)}" data-module="{html.escape(block.module)}">')
+            add(f'<rect class="box{nosrc}" x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{block.h:.1f}" rx="3"/>')
+            tint = clk_tints[distinct_clks.index(domains[block.inst]) % len(clk_tints)] if (multi_clk and block.inst in domains) else th["head_bg"]
+            add(f'<rect class="head{nosrc}" style="fill:{tint}" x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{HEADER - 6}" rx="3"/>')
+            add(f'<text class="inst" x="{block.x + block.w / 2:.1f}" y="{block.y + 18:.1f}" text-anchor="middle">{html.escape(block.inst)}</text>')
+            add(f'<text class="mod" x="{block.x + block.w / 2:.1f}" y="{block.y + 33:.1f}" text-anchor="middle">: {html.escape(block.module)}</text>')
         for pin in block.pins:
-            edge, end = pin_ends(pin)
             port = pin.port
-            marker = ' marker-start="url(#arrow)" marker-end="url(#arrow)"' if port["dir"] == "inout" else (
-                ' marker-end="url(#arrow)"' if port["dir"] == "in" and pin.side == "left" else "")
-            points = (end, edge) if port["dir"] == "in" else (edge, end)
-            if port["dir"] == "inout":
-                points = (edge, end)
-            rst_pin = (not port["clock"]) and is_reset(port["name"])
-            add(f'<polyline class="stub{" clk" if port["clock"] else " rst" if rst_pin else ""}" points="{points[0][0]:.1f},{points[0][1]:.1f} {points[1][0]:.1f},{points[1][1]:.1f}"{marker}/>')
-            if is_active_low(port["name"]):
-                bx = pin.x - 3.5 if pin.side == "left" else pin.x + 3.5
-                add(f'<circle class="inv" cx="{bx:.1f}" cy="{pin.y:.1f}" r="3.2"/>')
+            left = pin.side == "left"
+            out_dir = -1 if left else 1
+            wired = pin.net is not None and pin.tag is None
+            end_x = pin.end_x if wired else pin.x + out_dir * STUB
+            marker = ""
+            if not block.gate:
+                if port["dir"] == "inout":
+                    marker = ' marker-start="url(#arrow)"'
+                elif port["dir"] == "in":
+                    marker = ' marker-end="url(#arrow)"'
+            cls = pin_cls.get(id(pin), "stub")
+            edge_x = pin.x + (out_dir * 6.7 if is_active_low(port["name"]) and not block.gate else 0)
+            start, stop = ((end_x, pin.y), (edge_x, pin.y)) if port["dir"] == "in" else ((edge_x, pin.y), (end_x, pin.y))
+            add(f'<polyline class="{cls}" points="{points_attr([start, stop])}"{marker}/>')
+            label = plan["labels"].get(id(pin))
+            if label:
+                style = styles[pin.net]
+                add(f'<text class="net {"net-" + style if style else ""}" x="{pin.x + 14:.1f}" y="{pin.y - 4:.1f}">{html.escape(label)}</text>')
+            if wired and not left and (port["width"] or 1) > 1:
+                add(f'<line class="slash" x1="{pin.x + 5:.1f}" y1="{pin.y + 4:.1f}" x2="{pin.x + 11:.1f}" y2="{pin.y - 4:.1f}"/>')
             if pin.net is None:
-                add(f'<circle class="nc" cx="{end[0]:.1f}" cy="{end[1]:.1f}" r="3"/>')
-            elif id(pin) not in wired_pins:
-                ianchor, idx_x = ("end", -4) if pin.side == "left" else ("start", 4)
-                add(f'<text class="inet" x="{end[0] + idx_x:.1f}" y="{end[1] + 3.5:.1f}" text-anchor="{ianchor}">{html.escape(pin.net)}</text>')
-            anchor, dx = ("start", 10) if pin.side == "left" else ("end", -10)
+                add(f'<circle class="nc" cx="{end_x:.1f}" cy="{pin.y:.1f}" r="3"/>')
+            elif pin.tag:
+                add(tag_svg(pin, end_x, going_right=not left))
+            if block.gate:
+                continue
+            if is_active_low(port["name"]):
+                add(f'<circle class="inv" cx="{pin.x + out_dir * 3.5:.1f}" cy="{pin.y:.1f}" r="3.2"/>')
+            anchor, dx = ("start", 10) if left else ("end", -10)
             add(f'<text class="pin" x="{pin.x + dx:.1f}" y="{pin.y + 4:.1f}" text-anchor="{anchor}"'
                 f' data-pin="{html.escape(block.inst)}.{html.escape(port["name"])}"'
                 f' data-dir="{port["dir"]}" data-count="{port["count"]}">'
                 f'{html.escape(pin_label(port))}<tspan class="w"> {html.escape(pin_suffix(port))}</tspan></text>')
             if port["clock"]:
-                x0 = pin.x + (0 if pin.side == "left" else -0)
-                add(f'<path d="M{x0:.1f},{pin.y - 5:.1f} L{x0 + (6 if pin.side == "left" else -6):.1f},{pin.y:.1f} L{x0:.1f},{pin.y + 5:.1f}" class="stub"/>')
+                add(f'<path d="M{pin.x:.1f},{pin.y - 5:.1f} L{pin.x - out_dir * 6:.1f},{pin.y:.1f} L{pin.x:.1f},{pin.y + 5:.1f}" class="stub"/>')
             drawn += port["count"]
         add('</g>')
 
     for pin in parent_pins:
         port = pin.port
         left = pin.side == "left_boundary"
-        gx = pin.x
+        gx, y = pin.x, pin.y
         add(f'<g data-parent-port="{html.escape(port["name"])}" data-dir="{port["dir"]}" data-count="{port["count"]}">')
+        if blocks:
+            end_x = gx + (14 + STUB if left else -(4 + STUB)) if pin.tag else pin.end_x
+            add(f'<polyline class="{pin_cls[id(pin)]}" points="{points_attr([(gx, y), (end_x, y)])}"/>')
+            if pin.tag:
+                add(tag_svg(pin, end_x, going_right=left))
+            elif left and (port["width"] or 1) > 1:
+                add(f'<line class="slash" x1="{gx + 19:.1f}" y1="{y + 4:.1f}" x2="{gx + 25:.1f}" y2="{y - 4:.1f}"/>')
+            label = plan["labels"].get(id(pin))
+            if label:
+                add(f'<text class="net" x="{gx + 28:.1f}" y="{y - 4:.1f}">{html.escape(label)}</text>')
         if port["dir"] == "in":
-            tip = gx + 10
-            glyph = f"M{gx - 10:.1f},{pin.y - 6:.1f} L{tip - 2:.1f},{pin.y - 6:.1f} L{tip + 4:.1f},{pin.y:.1f} L{tip - 2:.1f},{pin.y + 6:.1f} L{gx - 10:.1f},{pin.y + 6:.1f} z"
+            glyph = f"M{gx - 10:.1f},{y - 6:.1f} L{gx + 8:.1f},{y - 6:.1f} L{gx + 14:.1f},{y:.1f} L{gx + 8:.1f},{y + 6:.1f} L{gx - 10:.1f},{y + 6:.1f} z"
         elif port["dir"] == "out":
-            glyph = f"M{gx - 4:.1f},{pin.y - 6:.1f} L{gx + 8:.1f},{pin.y - 6:.1f} L{gx + 14:.1f},{pin.y:.1f} L{gx + 8:.1f},{pin.y + 6:.1f} L{gx - 4:.1f},{pin.y + 6:.1f} z"
+            glyph = f"M{gx - 4:.1f},{y - 6:.1f} L{gx + 8:.1f},{y - 6:.1f} L{gx + 14:.1f},{y:.1f} L{gx + 8:.1f},{y + 6:.1f} L{gx - 4:.1f},{y + 6:.1f} z"
         else:
-            glyph = f"M{gx - 4:.1f},{pin.y:.1f} L{gx + 2:.1f},{pin.y - 6:.1f} L{gx + 10:.1f},{pin.y - 6:.1f} L{gx + 16:.1f},{pin.y:.1f} L{gx + 10:.1f},{pin.y + 6:.1f} L{gx + 2:.1f},{pin.y + 6:.1f} z"
+            sx = -12 if left else 0
+            glyph = (f"M{gx + sx - 4:.1f},{y:.1f} L{gx + sx + 2:.1f},{y - 6:.1f} L{gx + sx + 10:.1f},{y - 6:.1f} "
+                     f"L{gx + sx + 16:.1f},{y:.1f} L{gx + sx + 10:.1f},{y + 6:.1f} L{gx + sx + 2:.1f},{y + 6:.1f} z")
         add(f'<path class="portglyph" d="{glyph}"/>')
-        label = pin_label(port) + (" " + width_label(port["width"]) if width_label(port["width"]) else "")
+        label = (pin_label(port) + " " + pin_suffix(port)).strip()
         if left:
-            add(f'<text class="portname" x="{gx - 16:.1f}" y="{pin.y + 4:.1f}" text-anchor="end">{html.escape(label)}</text>')
-            if blocks and id(pin) not in wired_pins:
-                rst_p = (not port["clock"]) and is_reset(port["name"])
-                scls = "stub clk" if port["clock"] else ("stub rst" if rst_p else "stub")
-                add(f'<line class="{scls}" x1="{gx + 14:.1f}" y1="{pin.y:.1f}" x2="{gx + 14 + STUB:.1f}" y2="{pin.y:.1f}"/>')
-                add(f'<text class="inet" x="{gx + 18 + STUB:.1f}" y="{pin.y + 3.5:.1f}" text-anchor="start">internal</text>')
+            add(f'<text class="portname" x="{gx - 20:.1f}" y="{y + 4:.1f}" text-anchor="end">{html.escape(label)}</text>')
         else:
-            add(f'<text class="portname" x="{gx + 20:.1f}" y="{pin.y + 4:.1f}">{html.escape(label)}</text>')
-            if blocks and id(pin) not in wired_pins:
-                add(f'<line class="stub" x1="{gx - 4 - STUB:.1f}" y1="{pin.y:.1f}" x2="{gx - 4:.1f}" y2="{pin.y:.1f}"/>')
-                add(f'<text class="inet" x="{gx - 8 - STUB:.1f}" y="{pin.y + 3.5:.1f}" text-anchor="end">internal</text>')
+            add(f'<text class="portname" x="{gx + 20:.1f}" y="{y + 4:.1f}">{html.escape(label)}</text>')
         add('</g>')
         drawn += port["count"]
     if ox or oy:
@@ -718,7 +885,7 @@ ul{{color:{th['warn_fg']};font-size:13px}}
 <div class="wrap">{svg}</div>
 <p class="legend">IEEE 91 / IEC 60617-12 conventions: left-to-right flow (IN left, OUT/INOUT right),
 thick wire + diagonal slash (<code>/N</code>) = N-bit bus, green + <code>&#9654;</code> = clock,
-amber = reset, hollow circle at pin = active-low (<code>*_n</code>), trapezoid [N:1] = N:1 MUX (solid wire per net), italic gray stub label = internal sequential/FSM net, red hollow circle = unconnected pin.
+amber = reset, hollow circle at pin = active-low (<code>*_n</code>), boxed name = tag (every pin with the same tag is connected), dashed wire = through <code>assign</code>, trapezoid N:1 = MUX, italic gray = internal net or port expression, dashed block = module without source, magenta dashed = clock-domain crossing, red hollow circle = unconnected pin.
 Array ports are drawn as one pin and counted as N.</p>
 {summary_table(top_name, model)}
 {f"<ul>{notes_html}</ul>" if notes_html else ""}
@@ -741,6 +908,8 @@ def find_chrome():
 
 
 def export_png(svg_text, png_path, width, height, scale=2, bg="#ffffff"):
+    # Chrome cuts screenshots off beyond 16384 px
+    scale = min(scale, 16000 / max(width, height))
     rsvg = shutil.which("rsvg-convert")
     if rsvg:
         subprocess.run(
@@ -776,7 +945,6 @@ def export_png(svg_text, png_path, width, height, scale=2, bg="#ffffff"):
 
 
 def render_svg(top_name, model, aspect=None, theme="light"):
-    import re
     svg, drawn = svg_for(top_name, model, aspect=aspect, theme=theme)
     expected = expected_pin_total(top_name, model)
     if drawn != expected:
@@ -790,12 +958,10 @@ def render_svg(top_name, model, aspect=None, theme="light"):
 def render_drawio(top_name, model, aspect=None, theme="light"):
     """Emit an editable draw.io (.drawio / mxGraphModel XML) file with glued orthogonal connectors."""
     th = THEMES[theme]
-    plan = choose_plan(top_name, model, aspect=aspect)
-    blocks, parent_pins, nets, assign_meta = plan["blocks"], plan["parent_pins"], plan["nets"], plan["assign_meta"]
-    wired_pins = {id(p) for ps in nets.values() for p in ps}
+    plan = layout(top_name, model, aspect)
+    blocks, parent_pins, styles = plan["blocks"], plan["parent_pins"], plan["styles"]
     bx0, bx1, by0, by1 = plan["bx0"], plan["bx1"], plan["by0"], plan["by1"]
-    width = int(bx1 + plan["label_right"] + MARGIN)
-    height = int(by1 + MARGIN + 20)
+    width, height = int(plan["width"]), int(plan["height"])
 
     cells = []
     cid = [2]
@@ -822,11 +988,40 @@ def render_drawio(top_name, model, aspect=None, theme="light"):
 
     pin_cell_id = {}
     drawn = 0
+    colors = {"clk": th["clk"], "rst": th["rst"], "cdc": th["cdc"], "inet": th["inet"], "": th["wire"]}
+
+    def tag_cell(pin, going_right):
+        text, style = pin.tag
+        w = len(text) * TAG_CHAR_W + 14
+        x = pin.x + (STUB if going_right else -STUB - w)
+        frame = "strokeColor=none;fillColor=none;fontStyle=2;" if style == "inet" else (
+            f'rounded=1;strokeColor={colors[style]};fillColor={th["box_bg"]};')
+        cells.append(
+            f'<mxCell id="{next_id()}" value="{esc(text)}" style="{frame}html=1;align=center;verticalAlign=middle;'
+            f'fontFamily=monospace;fontSize=10;fontColor={colors[style]};" vertex="1" parent="1">'
+            f'<mxGeometry x="{x:.1f}" y="{pin.y - 8:.1f}" width="{w:.1f}" height="16" as="geometry"/></mxCell>')
+        cells.append(
+            f'<mxCell id="{next_id()}" style="endArrow=none;html=1;strokeColor={colors[style]};" edge="1" parent="1">'
+            f'<mxGeometry relative="1" as="geometry">'
+            f'<mxPoint x="{x if going_right else x + w:.1f}" y="{pin.y:.1f}" as="sourcePoint"/>'
+            f'<mxPoint x="{pin.x:.1f}" y="{pin.y:.1f}" as="targetPoint"/></mxGeometry></mxCell>')
 
     # Child instance blocks (swimlane containers) + child pin cells glued inside each block
     for block in blocks.values():
         gid = next_id()
-        title = f"{block.inst}&#10;: {block.module}"
+        for pin in block.pins:
+            if pin.tag:
+                tag_cell(pin, going_right=pin.side == "right")
+        if block.gate:
+            shape = "rounded=1;" if block.gate == "logic" else "shape=trapezoid;direction=south;size=0.2;"
+            cells.append(
+                f'<mxCell id="{gid}" value="{esc(block.gate)}" style="{shape}html=1;fontSize=10;fontStyle=1;'
+                f'fillColor={th["mux_bg"]};strokeColor={th["box_stroke"]};fontColor={th["inst"]};" vertex="1" parent="1">'
+                f'<mxGeometry x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{block.h:.1f}" as="geometry"/></mxCell>')
+            for pin in block.pins:
+                pin_cell_id[id(pin)] = gid
+            continue
+        title = f"{block.inst} : {block.module}"
         cells.append(
             f'<mxCell id="{gid}" value="{esc(title)}" '
             f'style="swimlane;startSize={HEADER - 6};rounded=1;arcSize=4;whiteSpace=wrap;html=1;'
@@ -836,17 +1031,17 @@ def render_drawio(top_name, model, aspect=None, theme="light"):
             f'<mxGeometry x="{block.x:.1f}" y="{block.y:.1f}" width="{block.w:.1f}" height="{block.h:.1f}" as="geometry"/>'
             f'</mxCell>'
         )
-        pin_w = min(block.w * 0.48, 120.0)
+        pin_w = block.w * 0.5
         for pin in block.pins:
             port = pin.port
             pid = next_id()
             pin_cell_id[id(pin)] = pid
             left = pin.side == "left"
-            px = 2.0 if left else (block.w - pin_w - 2.0)
+            px = 0.0 if left else (block.w - pin_w)
             py = (pin.y - block.y) - (ROW * 0.4)
             ph = ROW * 0.8
             suffix = pin_suffix(port)
-            prefix = "&#9654; " if port["clock"] else ("&#9675; " if is_active_low(port["name"]) else "")
+            prefix = "\u25b6 " if port["clock"] else ("\u25cb " if is_active_low(port["name"]) else "")
             label = f"{prefix}{pin_label(port)}" + (f" {suffix}" if suffix else "")
             align = "left" if left else "right"
             unconn = pin.net is None
@@ -870,8 +1065,10 @@ def render_drawio(top_name, model, aspect=None, theme="light"):
         pid = next_id()
         pin_cell_id[id(pin)] = pid
         left = pin.side == "left_boundary"
-        pw, ph = 110.0, 22.0
-        px = (pin.x - pw - 6.0) if left else (pin.x + 6.0)
+        if pin.tag:
+            tag_cell(pin, going_right=left)
+        pw, ph = max(60.0, len(pin_label(port) + pin_suffix(port)) * 7.0 + 20), 18.0
+        px = (pin.x - pw) if left else pin.x
         py = pin.y - ph / 2
         label = pin_label(port) + (" " + width_label(port["width"]) if width_label(port["width"]) else "")
         align = "right" if left else "left"
@@ -891,45 +1088,30 @@ def render_drawio(top_name, model, aspect=None, theme="light"):
     if drawn != expected:
         raise SystemExit(f"Pin count mismatch in drawio: drew {drawn}, parsed {expected}")
 
-    # Glued orthogonal connectors per net (driver -> each load)
-    block_clk = {}
-    for bname, blk in blocks.items():
-        clks = sorted({p.net for p in blk.pins if p.port["clock"] and p.net})
-        if clks:
-            block_clk[bname] = clks[0]
-    multi_clk = len(set(block_clk.values())) > 1
-    for net, pins in nets.items():
-        clock = any(p.port["clock"] for p in pins)
-        reset = (not clock) and (is_reset(net) or any(is_reset(p.port["name"]) for p in pins))
-        doms = {block_clk[p.owner] for p in pins if p.owner in block_clk}
-        cdc = multi_clk and (not clock) and (not reset) and len(doms) > 1
-        bus = any((p.port["width"] or 1) > 1 for p in pins)
-        w = max([p.port["width"] or 1 for p in pins])
-        bidir = any(p.port["dir"] == "inout" for p in pins)
-        ameta = assign_meta.get(net)
-        color = th["clk"] if clock else (th["rst"] if reset else (th["cdc"] if cdc else (th["asgn"] if ameta else th["wire"])))
-        dashed = "dashed=1;" if (cdc or ameta) else ""
-        sw = 2.6 if bus else 1.4
-        base_lbl = (f"{ameta['src']} (mux)" if ameta["mux"] else f"{ameta['src']} (assign)") if ameta else net
-        label = (f"{base_lbl} /{w}" if w > 1 else base_lbl) + (" [CDC]" if cdc else "")
-        driver = next((p for p in pins if is_driver(p)), pins[0])
-        targets = [p for p in pins if p is not driver]
-        for idx, dst in enumerate(targets):
-            eid = next_id()
-            src_id = pin_cell_id[id(driver)]
-            dst_id = pin_cell_id[id(dst)]
-            exit_x = 1 if driver.side in ("right", "left_boundary") else 0
-            entry_x = 0 if dst.side in ("left", "right_boundary") else 1
+    # Glued orthogonal connectors along the routed path
+    def attach(pin, prefix):
+        side = 1 if pin.side in ("right", "left_boundary") else 0
+        gate = pin.owner in blocks and blocks[pin.owner].gate
+        rel = (pin.y - blocks[pin.owner].y) / blocks[pin.owner].h if gate else 0.5
+        return f"{prefix}X={side};{prefix}Y={rel:.3f};{prefix}Dx=0;{prefix}Dy=0;{prefix}Perimeter=0;"
+
+    for net, routes in plan["wires"].items():
+        color = colors[styles[net]]
+        bus = any((p.port["width"] or 1) > 1 for p in plan["nets"][net])
+        for idx, wire in enumerate(routes):
+            src, dst = wire["source"], wire["load"]
+            edge_label = label_of(net, plan["nets"][net], styles[net]) if idx == 0 else ""
+            dashed = "dashed=1;" if (styles[net] == "cdc" or wire["dashed"]) else ""
+            bidir = src.port["dir"] == dst.port["dir"] == "inout"
             arrows = "startArrow=classic;endArrow=classic;" if bidir else "startArrow=none;endArrow=classic;"
-            edge_label = label if idx == 0 else ""
+            points = "".join(f'<mxPoint x="{x:.1f}" y="{y:.1f}"/>' for x, y in wire["points"][1:-1])
             cells.append(
-                f'<mxCell id="{eid}" value="{esc(edge_label)}" '
-                f'style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;'
-                f'exitX={exit_x};exitY=0.5;exitDx=0;exitDy=0;entryX={entry_x};entryY=0.5;entryDx=0;entryDy=0;'
-                f'{arrows}{dashed}strokeColor={color};strokeWidth={sw};fontFamily=monospace;fontSize=10;fontColor={color};'
-                f'labelBackgroundColor={th["boundary_bg"]};" '
-                f'edge="1" parent="1" source="{src_id}" target="{dst_id}">'
-                f'<mxGeometry relative="1" as="geometry"/>'
+                f'<mxCell id="{next_id()}" value="{esc(edge_label)}" '
+                f'style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;{attach(src, "exit")}{attach(dst, "entry")}'
+                f'{arrows}{dashed}strokeColor={color};strokeWidth={2.6 if bus else 1.4};fontFamily=monospace;'
+                f'fontSize=10;fontColor={color};labelBackgroundColor={th["boundary_bg"]};" '
+                f'edge="1" parent="1" source="{pin_cell_id[id(src)]}" target="{pin_cell_id[id(dst)]}">'
+                f'<mxGeometry relative="1" as="geometry"><Array as="points">{points}</Array></mxGeometry>'
                 f'</mxCell>'
             )
 
@@ -1005,6 +1187,8 @@ def main():
         outputs.append(drawio_path)
     for out_path in outputs:
         print(f"OK: {out_path}")
+    for a, b in wire_overlaps(layout(top, model, aspect)):
+        print(f"WARN: wires of {a} and {b} are drawn on top of each other", file=sys.stderr)
     for w in model["warnings"]:
         print(f"WARN: {w}", file=sys.stderr)
 

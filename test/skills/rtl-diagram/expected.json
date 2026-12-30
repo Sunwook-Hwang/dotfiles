@@ -87,5 +87,71 @@
     },
     "pins_drawn": 21,
     "unconnected_pins": 2
+  },
+  "modern_sv": {
+    "roots": [
+      "npu_top"
+    ],
+    "warnings": [
+      "pe_array: u_pe (pe) is inside a generate loop and is drawn as one block",
+      "sram_macro_256x32: no source found, ports taken from its connections and directions guessed"
+    ],
+    "modules": {
+      "dma": {
+        "in": 5,
+        "out": 4,
+        "inout": 0
+      },
+      "fifo": {
+        "in": 5,
+        "out": 4,
+        "inout": 0
+      },
+      "pe": {
+        "in": 6,
+        "out": 1,
+        "inout": 0
+      },
+      "pe_array": {
+        "in": 5,
+        "out": 1,
+        "inout": 0
+      },
+      "npu_top": {
+        "in": 4,
+        "out": 3,
+        "inout": 1
+      },
+      "sram_macro_256x32": {
+        "in": 3,
+        "out": 1,
+        "inout": 0
+      }
+    },
+    "instances": {
+      "npu_top": [
+        "u_dma:dma",
+        "u_fifo:fifo",
+        "u_pe:pe_array",
+        "u_sram:sram_macro_256x32"
+      ],
+      "pe_array": [
+        "u_pe:pe"
+      ]
+    },
+    "bindings": {
+      "npu_top": 28
+    },
+    "widths": {
+      "dma.req": 40,
+      "dma.state": 2,
+      "fifo.dout": 64,
+      "fifo.level": 5,
+      "pe_array.a": 32,
+      "pe_array.psum": 128,
+      "npu_top.req": 40
+    },
+    "pins_drawn": 36,
+    "unconnected_pins": 0
   }
 }
