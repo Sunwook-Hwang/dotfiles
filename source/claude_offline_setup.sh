@@ -4,9 +4,8 @@
 # an existing ~/.local/share/claude (Claude Code's versions) moves to claude-code/ the same way, so everything
 # Claude Code writes stays off the home disk. Copies the bundled skills and plugins into
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/skills (Claude Code loads each plugin there as <plugin>@skills-dir, so
-# /plugin:skill names and plugin hooks work as on an installed plugin), the GSD agents into agents, and installs
-# gsd-core, GSD's helper files and CLAUDE.md, backing up existing gsd-core and CLAUDE.md. Other same-named files are
-# replaced; settings.json and nothing else is touched. No network use.
+# /plugin:skill names and plugin hooks work as on an installed plugin), and installs CLAUDE.md, backing up an
+# existing one. Other same-named files are replaced; settings.json and nothing else is touched. No network use.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,20 +43,6 @@ for skill in "$here"/skills/*; do
 done
 echo "Installed $count skills and plugins into $skills"
 stamp=$(date +%Y%m%d%H%M%S)
-# An earlier version of this setup linked gsd-core instead of copying it.
-if [ -L "$dir/gsd-core" ]; then
-  rm "$dir/gsd-core"
-elif [ -e "$dir/gsd-core" ]; then
-  mv "$dir/gsd-core" "$dir/gsd-core.bak-$stamp"
-  echo "Moved $dir/gsd-core -> $dir/gsd-core.bak-$stamp"
-fi
-cp -R "$here/gsd-core" "$dir/gsd-core"
-# GSD's hook and script helpers and its install records; the hooks stay unregistered.
-cp -R "$here/hooks" "$here/scripts" "$here/gsd-file-manifest.json" "$here/gsd-install-state.json" "$dir/"
-echo "Installed $dir/gsd-core and GSD's hooks, scripts and install records"
-mkdir -p "$dir/agents"
-cp "$here"/agents/*.md "$dir/agents/"
-echo "Installed $(ls "$here"/agents | wc -l | tr -d ' ') agents into $dir/agents"
 if [ -f "$dir/CLAUDE.md" ]; then
   backup="$dir/CLAUDE.md.bak-$stamp"
   cp "$dir/CLAUDE.md" "$backup"

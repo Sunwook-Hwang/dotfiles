@@ -17,8 +17,7 @@ with restricted network access and limited resources.
   installs the [reviewr](https://github.com/persiyanov/herdr-reviewr) Herdr
   plugin (`Ctrl+A` then `Shift+R` toggles it).
 - `claude`, `codex`: coding-agent guidance; [agent tools](docs/agent-tools.md)
-  include Archify, Compound Engineering, Karpathy guidelines, GSD Core,
-  Anthropic's official skills, Superpowers, Code Simplifier and pstack.
+  include Archify, Karpathy guidelines and pstack.
 - `tools`: the `dotformat` command and shared project formatting rules.
 - `vscode`: VS Code settings with an interface and editing workflow aligned as
   closely as possible with ***FLASH***. See the [VS Code setup](vscode/README.md).

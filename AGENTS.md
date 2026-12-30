@@ -4,13 +4,13 @@
 
 Public skills in `dotfiles` are **installed together in one command (`./install_agent_tools.sh`)**, **applied to every agent runtime**, and **managed in two strictly separated tracks**:
 
-- **All-Agent Parity (Mandatory)**: Every skill installed by this repo must be mapped/applied to **all agent runtimes** — **Codex** and **OpenCode** (both read `~/.agents/skills`), **Claude Code** (`~/.claude/skills`), and **Antigravity (`agy`)** (`~/.gemini/config/skills`) — unless a runtime already receives the exact same tool as a native plugin (e.g. `superpowers`, `compound-engineering`, `code-simplifier`). Never add a skill for only one agent.
+- **All-Agent Parity (Mandatory)**: Every skill installed by this repo must be mapped/applied to **all agent runtimes** — **Codex** and **OpenCode** (both read `~/.agents/skills`), **Claude Code** (`~/.claude/skills`), and **Antigravity (`agy`)** (`~/.gemini/config/skills`) — unless a runtime already receives the exact same tool as a native plugin (e.g. `pstack`, `tokeneconomizer`). Never add a skill for only one agent.
 - **Never Touch Agent Settings (`settings.json` / `config.toml` / `config.json`)**: Local agent settings (`~/.claude/settings*.json`, `~/.codex/config*.toml`, `~/.gemini/*/settings.json`, `~/.gemini/config/config.json`, `~/.config/opencode/opencode.json*`) are sensitively configured per machine. Never edit, overwrite, sync, or bundle them — only transfer/link skills (and plugins/guidance).
 
 1. **Track A — Upstream Public Repo List (`source/agent_tools.sh` + `install_agent_tools.sh` → `.source/`)**
-   - For any skill/plugin with an upstream public repository (e.g. `pstack`, `VoltAgent/awesome-design-md`, `superpowers`, `compound-engineering`, `code-simplifier`, `gsd-core`).
+   - For any skill/plugin with an upstream public repository (e.g. `pstack`, `VoltAgent/awesome-design-md`).
    - Managed **only** as a source list in `source/agent_tools.sh`; external skill repos are downloaded/updated under `.source/` (gitignored) and symlinked from `.source/` into each agent (`~/.agents/skills`, `~/.claude/skills`, `~/.gemini/config/skills`) by `install_agent_tools.sh`.
-   - Do **not** copy, mirror, or add wrappers for these under `skills/`.
+   - Do **not** copy, mirror, or add wrappers for these under `skills/`. The one exception is `skills/writing-skills/`, an adapted copy of a Superpowers skill that the user asked to keep as our own.
 
 2. **Track B — Self-Authored Public Skills (`skills/<skill-name>/`)**
    - For custom skills authored directly in this repository (keep any test suites under `test/skills/<skill-name>/`, not inside `skills/`).
@@ -29,7 +29,7 @@ Public skills in `dotfiles` are **installed together in one command (`./install_
    - **Separate CLI**: the installer does not install a skill's own CLI. Name the install command in `docs/agent-tools.md`.
    - **Self-authored skill**: create `skills/<skill-name>/SKILL.md` (tests under `test/skills/<skill-name>/`), then run `./install_agent_tools.sh` to link into every runtime.
    - **Always**: add a row to the table in `docs/agent-tools.md`. Then check that the install exits 0, the skill's `SKILL.md` opens through each runtime's folder, and the agent settings files are unchanged.
-   - **Update or remove**: rerunning `./install_agent_tools.sh` updates everything to upstream's latest commit. To remove a skill, delete its `AGENT_SKILLS` entry and docs row; the next run removes its links on every machine. To remove a plugin, delete its install lines and docs row and add `<plugin>@<marketplace>` to `RETIRED_PLUGINS`; the next run uninstalls it. Only links into this checkout's `.source/` and the plugins named there are removed, never what the user installed another way.
+   - **Update or remove**: rerunning `./install_agent_tools.sh` updates everything to upstream's latest commit. To remove a skill, delete its `AGENT_SKILLS` entry and docs row; the next run removes its links on every machine. To remove a plugin, delete its install lines and docs row and add `<plugin>@<marketplace>` to `RETIRED_PLUGINS`, and its marketplace to `RETIRED_MARKETPLACES` if no other plugin comes from it; the next run uninstalls it. Only links into this checkout's `.source/` and the plugins named there are removed, never what the user installed another way.
    - **What a run covers**: without options, every agent found on the machine; a missing one is skipped with a message. `--codex`, `--claude`, `--antigravity` and `--opencode` select agents.
    - **Global guidance (Karpathy rules)**: one file per runtime, kept in step: `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, `antigravity/.gemini/GEMINI.md`, `opencode/.config/opencode/AGENTS.md`.
 

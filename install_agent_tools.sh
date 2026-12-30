@@ -63,7 +63,8 @@ backup_setting() {
 
 install_guidance() {
   local runtime="$1" source="$2" target="$3" staged
-  if [[ -f "$target" && "$(cat "$target")" == *"$(cat "$source")"* ]]; then
+  # A copy that still names the retired using-superpowers skill is replaced like an older one.
+  if [[ -f "$target" && "$(cat "$target")" == *"$(cat "$source")"* ]] && ! grep -q using-superpowers "$target"; then
     echo "Karpathy guidance already installed: $target"
     return
   fi
@@ -109,7 +110,7 @@ if "$install_opencode"; then
   install_guidance opencode "$CURDIR/opencode/.config/opencode/AGENTS.md" "$opencode_dir/AGENTS.md"
 fi
 
-for executable in node npm npx git python3; do
+for executable in node git python3; do
   command -v "$executable" >/dev/null 2>&1 || { echo "Required command not found: $executable" >&2; exit 1; }
 done
 
@@ -153,9 +154,7 @@ link_source_skill() {
 skills_outdated() {
   local name=$1 source=$2 agent dir
   shift 2
-  local kind=tree
-  [[ "$source" != */blob/* ]] || kind=blob
-  local repository=${source%%/$kind/*} branch=${source#*/$kind/}
+  local repository=${source%%/tree/*} branch=${source#*/tree/}
   skills_commit=$(git ls-remote "$repository" "refs/heads/${branch%%/*}" | cut -f1)
   [[ -n "$skills_commit" ]] || { echo "Could not read the latest commit of $repository." >&2; exit 1; }
   outdated_agents=()
@@ -185,7 +184,7 @@ skills_synced() {
 # Usage: install_skills AGENT...
 install_skills() {
   mkdir -p "$SOURCE_DIR"
-  local entry marker targets source rest agent kind repo_url branch subpath repo_dir src_root skill_dir sname blob_dir
+  local entry marker targets source rest agent repo_url branch subpath repo_dir src_root skill_dir sname
   local -a selectors wanted
   for entry in "${AGENT_SKILLS[@]}"; do
     read -r marker targets source rest <<<"$entry"
@@ -202,10 +201,8 @@ install_skills() {
     [[ "${#wanted[@]}" -gt 0 ]] || continue
     skills_outdated "$marker" "$source" "${wanted[@]}" || continue
 
-    kind=tree
-    [[ "$source" != */blob/* ]] || kind=blob
-    repo_url="${source%%/$kind/*}.git"
-    branch="${source#*/$kind/}"
+    repo_url="${source%%/tree/*}.git"
+    branch="${source#*/tree/}"
     subpath=""
     if [[ "$branch" == */* ]]; then
       subpath="${branch#*/}"
@@ -222,16 +219,7 @@ install_skills() {
     fi
 
     src_root="$repo_dir${subpath:+/$subpath}"
-    if [[ "$kind" == blob && -f "$src_root" ]]; then
-      # A Claude agent file becomes a skill: same name, description and body, minus its model.
-      blob_dir="$SOURCE_DIR/.generated/$marker"
-      rm -rf "$blob_dir"
-      mkdir -p "$blob_dir"
-      awk '/^---$/ { fences++ } !(fences == 1 && /^model:/)' "$src_root" >"$blob_dir/SKILL.md"
-      for agent in "${outdated_agents[@]}"; do
-        link_source_skill "$blob_dir" "$marker" "$agent"
-      done
-    elif [[ -f "$src_root/SKILL.md" ]]; then
+    if [[ -f "$src_root/SKILL.md" ]]; then
       if skill_matches_selectors "$marker" "${selectors[@]+"${selectors[@]}"}"; then
         for agent in "${outdated_agents[@]}"; do
           link_source_skill "$src_root" "$marker" "$agent"
@@ -367,14 +355,9 @@ sync_source_repository() {
 # OpenCode reads plain skills from ~/.agents/skills. These plugins add their own skills and hooks.
 install_opencode_plugins() {
   mkdir -p "$SOURCE_DIR"
-  sync_source_repository superpowers "$SUPERPOWERS_REPOSITORY"
-  link_opencode_plugin superpowers "$SOURCE_DIR/superpowers/.opencode/plugins/superpowers.js"
-  sync_source_repository compound-engineering "$COMPOUND_REPOSITORY"
-  link_opencode_plugin compound-engineering "$SOURCE_DIR/compound-engineering/.opencode/plugins/compound-engineering.js"
   link_opencode_plugin tokeneconomizer "$token_economizer_dir/tokeneconomizer/opencode/tokeneconomizer.ts"
   sync_source_repository pstack "$PSTACK_REPOSITORY"
   link_opencode_plugin pstack "$CURDIR/source/opencode_pstack.js"
-  install_opencode_gsd "$opencode_dir" "$SOURCE_DIR/.generated/gsd-opencode"
   echo "Restart OpenCode to load the installed plugins."
 }
 
@@ -446,34 +429,35 @@ skill_is_listed() {
 # Removes what earlier runs installed and the lists no longer name: skill links into this
 # checkout's .source/, and RETIRED_PLUGINS. Anything installed another way stays.
 remove_unlisted_tools() {
-  local agent link target plugin name marketplace list
+  local agent link target plugin name marketplace own_marketplace claude_list codex_list
+  local codex_cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
   for agent in codex claude-code antigravity; do
     for link in "$(agent_skill_dir "$agent")"/*; do
       [[ -L "$link" ]] || continue
       target=$(readlink "$link")
       [[ "$target" == "$SOURCE_DIR"/* ]] || continue
       target=${target#"$SOURCE_DIR"/}
-      target=${target#.generated/}
       skill_is_listed "${link##*/}" "${target%%/*}" "$agent" && continue
       rm -f "$link"
       echo "Removed unlisted skill $link"
     done
   done
+  if "$install_claude"; then claude_list=$("$CLAUDE_BIN" plugin list --json); fi
+  if "$install_codex"; then
+    codex_list=$("$CODEX_BIN" plugin list --disable remote_plugin --json 2>/dev/null) || codex_list=$("$CODEX_BIN" plugin list --json)
+  fi
   for plugin in "${RETIRED_PLUGINS[@]}"; do
     name=${plugin%@*} marketplace=${plugin#*@}
-    if "$install_claude"; then
-      list=$("$CLAUDE_BIN" plugin list --json)
-      if [[ "$list" == *"\"$plugin\""* ]]; then
-        "$CLAUDE_BIN" plugin uninstall "$plugin" --scope user || echo "Warning: could not remove $plugin from Claude Code." >&2
-        "$CLAUDE_BIN" plugin marketplace remove "$marketplace" || true
-      fi
+    own_marketplace=false
+    [[ " ${RETIRED_MARKETPLACES[*]} " != *" $marketplace "* ]] || own_marketplace=true
+    if "$install_claude" && [[ "$claude_list" == *"\"$plugin\""* ]]; then
+      "$CLAUDE_BIN" plugin uninstall "$plugin" --scope user || echo "Warning: could not remove $plugin from Claude Code." >&2
+      if "$own_marketplace"; then "$CLAUDE_BIN" plugin marketplace remove "$marketplace" || true; fi
     fi
-    if "$install_codex"; then
-      list=$("$CODEX_BIN" plugin list --disable remote_plugin --json 2>/dev/null) || list=$("$CODEX_BIN" plugin list --json)
-      if [[ "$list" == *"\"$plugin\""* ]]; then
-        "$CODEX_BIN" plugin remove "$plugin" || echo "Warning: could not remove $plugin from Codex." >&2
-        "$CODEX_BIN" plugin marketplace remove "$marketplace" || true
-      fi
+    # The list leaves out plugins from Codex's remote catalog, so look for their cached copy too.
+    if "$install_codex" && [[ "$codex_list" == *"\"$plugin\""* || -d "$codex_cache/$marketplace/$name" ]]; then
+      "$CODEX_BIN" plugin remove "$plugin" || echo "Warning: could not remove $plugin from Codex." >&2
+      if "$own_marketplace"; then "$CODEX_BIN" plugin marketplace remove "$marketplace" || true; fi
     fi
     if "$install_antigravity" && [[ -d "$HOME/.gemini/config/plugins/$name" ]] && command -v agy >/dev/null 2>&1; then
       agy plugin uninstall "$name" || echo "Warning: could not remove $name from Antigravity." >&2
@@ -496,8 +480,6 @@ clean_broken_skill_links() {
   done
 }
 
-node -e 'if (Number(process.versions.node.split(".")[0]) < 24) { console.error("GSD Core requires Node.js 24 or newer."); process.exit(1); }'
-
 if ! "$install_codex" && ! "$install_claude"; then
   if "$install_antigravity"; then skill_agents+=(antigravity); fi
   # OpenCode reads the same skill folder as Codex.
@@ -506,10 +488,7 @@ if ! "$install_codex" && ! "$install_claude"; then
   remove_unlisted_tools
   clean_broken_skill_links "$HOME/.gemini/config/skills" "$HOME/.agents/skills"
   build_token_economizer
-  if "$install_antigravity"; then
-    install_gsd --antigravity
-    install_antigravity_plugins
-  fi
+  if "$install_antigravity"; then install_antigravity_plugins; fi
   if "$install_opencode"; then install_opencode_plugins; fi
   install_awesome_design_md
   link_local_skills "$CURDIR" "$HOME"
@@ -557,7 +536,7 @@ claude_plugin() {
 
 for runtime in "${runtimes[@]}"; do
   if [[ "$runtime" == codex ]]; then
-    # Older runs copied Code Simplifier here; it now comes from AGENT_SKILLS in ~/.agents/skills.
+    # Older runs copied Code Simplifier here; it is no longer installed.
     old_simplifier="${CODEX_HOME:-$HOME/.codex}/skills/code-simplifier"
     if [[ -e "$old_simplifier/SKILL.md" ]]; then
       backup_setting codex/code-simplifier "$old_simplifier/SKILL.md"
@@ -567,43 +546,6 @@ for runtime in "${runtimes[@]}"; do
     # Disable remote_plugin when listing so Codex does not download the ~130 MB remote catalog.
     if ! plugins=$("$CODEX_BIN" plugin list --disable remote_plugin --json 2>/dev/null) || [[ -z "$plugins" ]]; then
       plugins=$("$CODEX_BIN" plugin list --json)
-    fi
-    superpowers=$(installed_plugins superpowers <<<"$plugins")
-    if [[ -z "$superpowers" ]]; then
-      for cached_superpowers in "${CODEX_HOME:-$HOME/.codex}"/plugins/cache/*/superpowers; do
-        if [[ -d "$cached_superpowers" ]]; then
-          superpowers="$cached_superpowers"
-          break
-        fi
-      done
-    fi
-    if [[ -n "$superpowers" ]]; then
-      echo "Codex Superpowers already installed; preserving it."
-    elif output=$("$CODEX_BIN" plugin add "$SUPERPOWERS_CODEX_PLUGIN" 2>&1); then
-      printf '%s\n' "$output"
-    else
-      status=$?
-      case "$output" in
-        *"authentication required for remote plugin catalog"*)
-          echo "Installing Superpowers from its public Git marketplace."
-          "$CODEX_BIN" plugin marketplace add obra/superpowers
-          "$CODEX_BIN" plugin add superpowers@superpowers-dev
-          ;;
-        *) printf '%s\n' "$output" >&2; exit "$status" ;;
-      esac
-    fi
-    # A marketplace from an older run is pinned to a commit; replace it to follow upstream.
-    snapshot="${CODEX_HOME:-$HOME/.codex}/.tmp/marketplaces/compound-engineering-plugin"
-    before=$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)
-    if ! "$CODEX_BIN" plugin marketplace add "$COMPOUND_REPOSITORY"; then
-      "$CODEX_BIN" plugin marketplace remove compound-engineering-plugin
-      "$CODEX_BIN" plugin marketplace add "$COMPOUND_REPOSITORY"
-    fi
-    "$CODEX_BIN" plugin marketplace upgrade compound-engineering-plugin
-    compound=$(installed_plugins compound-engineering <<<"$plugins")
-    if [[ -z "$compound" ||
-      "$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)" != "$before" ]]; then
-      "$CODEX_BIN" plugin add compound-engineering@compound-engineering-plugin
     fi
     snapshot="${CODEX_HOME:-$HOME/.codex}/.tmp/marketplaces/pstack-claude"
     before=$(git -C "$snapshot" rev-parse HEAD 2>/dev/null || true)
@@ -623,17 +565,6 @@ for runtime in "${runtimes[@]}"; do
       token_economizer_synced codex
     fi
   else
-    "$CLAUDE_BIN" plugin marketplace add anthropics/claude-plugins-official --scope user
-    "$CLAUDE_BIN" plugin marketplace update claude-plugins-official
-    claude_plugin superpowers "$SUPERPOWERS_CLAUDE_PLUGIN"
-    claude_plugin code-simplifier "$CODE_SIMPLIFIER_CLAUDE_PLUGIN"
-    # A marketplace from an older run is a local checkout of one commit; replace it to follow upstream.
-    if ! "$CLAUDE_BIN" plugin marketplace add "$COMPOUND_REPOSITORY" --scope user; then
-      "$CLAUDE_BIN" plugin marketplace remove compound-engineering-plugin
-      "$CLAUDE_BIN" plugin marketplace add "$COMPOUND_REPOSITORY" --scope user
-    fi
-    "$CLAUDE_BIN" plugin marketplace update compound-engineering-plugin
-    claude_plugin compound-engineering compound-engineering@compound-engineering-plugin
     "$CLAUDE_BIN" plugin marketplace add "$PSTACK_REPOSITORY" --scope user
     "$CLAUDE_BIN" plugin marketplace update pstack-claude
     claude_plugin pstack "$PSTACK_PLUGIN"
@@ -646,9 +577,6 @@ for runtime in "${runtimes[@]}"; do
 done
 # Skill links whose target was removed only add errors to the skill list.
 clean_broken_skill_links "$HOME/.agents/skills" "${CODEX_HOME:-$HOME/.codex}/skills" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.gemini/config/skills"
-gsd_runtimes=("${runtimes[@]}")
-if "$install_antigravity"; then gsd_runtimes+=(antigravity); fi
-install_gsd "${gsd_runtimes[@]/#/--}"
 
 if "$install_antigravity"; then
   install_antigravity_plugins
