@@ -15,6 +15,7 @@ AGENT_SKILLS=(
   "figgenie-paper-diagram all https://github.com/Sleepy-Avacado/FigGenie-paper-diagram-skill/tree/main/skills/figgenie-paper-diagram figgenie-paper-diagram"
   "grill-me all https://github.com/mattpocock/skills/tree/main/skills/productivity grill-me grilling"
   "humanizer all https://github.com/blader/humanizer/tree/main/skills/humanizer humanizer"
+  "taste-skill all https://github.com/Leonxlnx/taste-skill/tree/main/skills taste-skill taste-copywriting"
   "humanize-korean codex,antigravity https://github.com/epoko77-ai/im-not-ai/tree/main/codex/skills/humanize-korean"
 )
 # Plugins this repository no longer installs, as <plugin>@<marketplace>. The next run removes

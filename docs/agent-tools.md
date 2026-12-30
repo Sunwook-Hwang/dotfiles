@@ -63,7 +63,8 @@ Code extension. This requires Node.js, Git, and Python 3. Start a new chat to pi
 | [Karpathy guidelines](https://github.com/multica-ai/andrej-karpathy-skills) | Already included in `codex/.codex/AGENTS.md`, `claude/.claude/CLAUDE.md`, `antigravity/.gemini/GEMINI.md`, and `opencode/.config/opencode/AGENTS.md`; no duplicate skill |
 | [pstack](https://github.com/michael-denyer/pstack-claude) | Poteto's skill stack, ported from Cursor; native Codex / Claude Code plugin from the `pstack-claude` marketplace; native Antigravity plugin installed with `agy plugin install` from a fresh clone |
 | [im-not-ai (Humanize KR)](https://github.com/epoko77-ai/im-not-ai) | Korean AI-text humanizer; native Claude Code plugin `humanize-korean@im-not-ai` (skills, subagents, commands); upstream's Codex skill `humanize-korean` for Codex and Antigravity |
-| [Humanizer](https://github.com/blader/humanizer) | The `humanizer` skill, which removes AI tells from English prose; Korean goes through `humanize-korean` |
+| [Humanizer](https://github.com/blader/humanizer) | The `humanizer` skill, which rewrites AI-sounding text so it reads like the writer |
+| [Taste Skill](https://github.com/Leonxlnx/taste-skill) | The `taste-skill` folder, whose skill is named `design-taste-frontend`, for designing websites and dashboards, and `taste-copywriting` for their text; the design scripts need Node.js 22 or newer, and Chrome or Edge for the browser checks |
 | [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) | Cuts agent cost per repository; native plugin for Codex, Claude Code and Antigravity, installed from upstream's self-contained build in `.source/.generated/tokeneconomizer` |
 
 The installer links the Fast Anything skills but does not install their CLI. Install
