@@ -53,7 +53,7 @@ ELK_OPTIONS = {
     "elk.edgeRouting": "ORTHOGONAL",
     "elk.partitioning.activate": "true",
     "elk.separateConnectedComponents": "false",
-    "elk.padding": "[top=12,left=0,bottom=12,right=0]",
+    "elk.padding": "[top=12,left=12,bottom=12,right=12]",
     "elk.spacing.nodeNode": str(BLOCK_GAP),
     "elk.spacing.edgeEdge": "12",
     "elk.spacing.edgeNode": "18",
@@ -91,9 +91,11 @@ THEMES = {
 }
 
 
-def is_active_low(name):
-    low = name.lower()
-    return low.endswith(("_n", "_ni", "_no", "_b", "rstn", "resetn")) or (low.startswith("n_") and len(low) > 2)
+def is_active_low(port, pins):
+    low = port["name"].lower()
+    if low.endswith("_b"):  # a bus, or one of a pair such as we_a/we_b, is a channel name
+        return port["width"] == 1 and not any(p.port["name"].lower() == low[:-1] + "a" for p in pins)
+    return low.endswith(("_n", "_ni", "_no", "rstn", "resetn")) or (low.startswith("n_") and len(low) > 2)
 
 
 def is_reset(name):
@@ -764,7 +766,7 @@ def svg_for(top_name, model, aspect=None, theme="light"):
                 elif port["dir"] == "in":
                     marker = ' marker-end="url(#arrow)"'
             cls = pin_cls.get(id(pin), "stub")
-            edge_x = pin.x + (out_dir * 6.7 if is_active_low(port["name"]) and not block.gate else 0)
+            edge_x = pin.x + (out_dir * 6.7 if is_active_low(port, block.pins) and not block.gate else 0)
             start, stop = ((end_x, pin.y), (edge_x, pin.y)) if port["dir"] == "in" else ((edge_x, pin.y), (end_x, pin.y))
             add(f'<polyline class="{cls}" points="{points_attr([start, stop])}"{marker}/>')
             label = plan["labels"].get(id(pin))
@@ -779,7 +781,7 @@ def svg_for(top_name, model, aspect=None, theme="light"):
                 add(tag_svg(pin, end_x, going_right=not left))
             if block.gate:
                 continue
-            if is_active_low(port["name"]):
+            if is_active_low(port, block.pins):
                 add(f'<circle class="inv" cx="{pin.x + out_dir * 3.5:.1f}" cy="{pin.y:.1f}" r="3.2"/>')
             anchor, dx = ("start", 10) if left else ("end", -10)
             add(f'<text class="pin" x="{pin.x + dx:.1f}" y="{pin.y + 4:.1f}" text-anchor="{anchor}"'
@@ -1041,7 +1043,7 @@ def render_drawio(top_name, model, aspect=None, theme="light"):
             py = (pin.y - block.y) - (ROW * 0.4)
             ph = ROW * 0.8
             suffix = pin_suffix(port)
-            prefix = "\u25b6 " if port["clock"] else ("\u25cb " if is_active_low(port["name"]) else "")
+            prefix = "\u25b6 " if port["clock"] else ("\u25cb " if is_active_low(port, block.pins) else "")
             label = f"{prefix}{pin_label(port)}" + (f" {suffix}" if suffix else "")
             align = "left" if left else "right"
             unconn = pin.net is None

@@ -15,7 +15,7 @@ Compiled from **IEEE Std 91 / IEC 60617-12** and standard **ASIC/FPGA microarchi
 - **Bus slash (`/N`)**: multi-bit vectors (`width > 1`) use a heavy line (`2.8px`) with a diagonal slash `/` and bit-width `/N`. 1-bit scalars use a thin line (`1.4px`).
 - **Clock (`▶`)**: green wire + interior-pointing triangle at the clock input pin.
 - **Reset**: amber wire to separate global reset from datapath signals.
-- **Active-low (`○`)**: hollow inversion bubble at the pin boundary for `*_n`, `*_b`, `n_*` signals.
+- **Active-low (`○`)**: hollow inversion bubble at the pin boundary for `*_n`, `n_*`, 1-bit `*_b` signals.
 - **How a pin is connected**: wire = connection drawn directly; boxed net name = connected to every pin with the same tag; dashed wire = plain `assign` alias; trapezoid `N:1` = ternary MUX, rounded `logic` box = other `assign` expression; italic gray = internal net or the port expression itself (`internal` on unwired boundary ports); red hollow circle = truly unbound pin.
 - **Unconnected pins**: marked with a red hollow circle (never silently omitted).
 

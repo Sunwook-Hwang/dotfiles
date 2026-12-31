@@ -4,6 +4,7 @@
 import json
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -55,6 +56,25 @@ def run_example(name, expected):
 expected_all = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
 for example, expected in expected_all.items():
     run_example(example, expected)
+
+def model_of(name, source):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / name
+        path.write_text(source, encoding="utf-8")
+        return parse_sources([path])
+
+
+# A PLL without source: its lock flag is an output even when it is only read inside an expression
+model = model_of("pll.sv", """
+module top(input logic clk, output logic [1:0] st);
+  logic fast, lock;
+  pll u_pll(.clk_in(clk), .clk_out(fast), .locked(lock));
+  status u_st(.v({lock, 1'b0}), .q(st));
+endmodule
+module status(input logic [1:0] v, output logic [1:0] q); endmodule
+""")
+check("ports of a PLL without source", {p["name"]: p["dir"] for p in model["modules"]["pll"]["ports"]},
+      {"clk_in": "in", "clk_out": "out", "locked": "out"})
 
 if failures:
     print("FAIL")

@@ -96,6 +96,9 @@ def run(case):
     check(f"{name} overlapping nets", not wire_overlaps(plan), wire_overlaps(plan)[:3])
     check(f"{name} wires through blocks", wires_through_blocks(plan) == 0, wires_through_blocks(plan))
     check(f"{name} lost connections", not every_net_joined(plan), every_net_joined(plan)[:3])
+    on_frame = [net for net, wires in plan["wires"].items() for w in wires for p, q in zip(w["points"], w["points"][1:])
+                if p[0] == q[0] and min(abs(p[0] - plan["bx0"]), abs(p[0] - plan["bx1"])) < 6]
+    check(f"{name} wires on the frame", not on_frame, on_frame[:3])
 
 
 cases = [(f"chain {n}", chain(n), None, 0.8, 2.7) for n in (4, 12, 24, 40)]

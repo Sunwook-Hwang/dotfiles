@@ -38,7 +38,7 @@ KEYWORDS = set(BUILTIN_WIDTH) | MODIFIERS | {
     "unique", "unique0", "priority", "posedge", "negedge", "or", "wait", "bind", "alias", "force", "release",
     "real", "shortreal", "realtime", "string", "event", "chandle", "void", "type", "inside", "with", "specify", "endspecify"}
 LEFT_MODPORT_RE = re.compile(r"^(s|slv|slave|sub|subordinate|sink|target|tgt|consumer|rx|in|i)$|_(s|slv|slave|sink|target|in)$", re.I)
-OUTPUT_NAME_RE = re.compile(r"^(q|z|zn|y|o|out|dout|rdata|rd|douta|doutb|qa|qb)$|(_o|_out|_q|_no)$|^(o_|out_|dout|q)", re.I)
+OUTPUT_NAME_RE = re.compile(r"^(q|z|zn|y|o|out|dout|rdata|rd|douta|doutb|qa|qb|locked)$|(_o|_out|_q|_no)$|^(o_|out_|dout|q)", re.I)
 DIM = r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]"
 DIMS = rf"(?:\s*{DIM})*"
 MODULE_RE = re.compile(r"\bmodule\s+(?:automatic\s+|static\s+)?(\w+)")

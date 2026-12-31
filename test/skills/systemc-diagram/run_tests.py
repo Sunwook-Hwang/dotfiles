@@ -9,6 +9,7 @@ that drops or invents a port fails here.
 import json
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -60,6 +61,24 @@ def run_example(name, expected):
 expected_all = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
 for example, expected in expected_all.items():
     run_example(example, expected)
+
+def model_of(name, source):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / name
+        path.write_text(source, encoding="utf-8")
+        return parse_sources([path])
+
+
+# The usual clock port is a plain sc_in<bool>, and *_b on a bus or next to *_a is a channel, not active-low
+model = model_of("rgb.h", """
+SC_MODULE(Mix) { sc_in<bool> clk; sc_in<sc_uint<8> > gain_r, gain_b; sc_in<bool> we_a, we_b, cs_b; };
+SC_MODULE(Top) { sc_in<bool> clk; sc_in<sc_uint<8> > r, b; sc_in<bool> wa, wb, sel; Mix u;
+  SC_CTOR(Top) : u("u") { u.clk(clk); u.gain_r(r); u.gain_b(b); u.we_a(wa); u.we_b(wb); u.cs_b(sel); } };
+""")
+ports = {p["name"]: p for p in model["modules"]["Mix"]["ports"]}
+check("sc_in<bool> clk is a clock", [n for n, p in ports.items() if p["clock"]], ["clk"])
+drawio = render_drawio("Top", model)
+check("active-low pins", [n for n in ports if f"\u25cb {n}" in drawio], ["cs_b"])
 
 if failures:
     print("FAIL")

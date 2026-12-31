@@ -22,6 +22,7 @@ PORT_RE = re.compile(
 SIGNAL_RE = re.compile(
     r"\b" + SC + r"(sc_signal_resolved|sc_signal_rv|sc_signal|sc_buffer|sc_fifo|sc_clock)\b"
 )
+CLOCK_NAME_RE = re.compile(r"^(clk|clock|[ahps]clk)$|_clk$|^clk_", re.I)  # sc_in<bool> clk is the usual clock port
 PORT_DIRECTION = {
     "sc_in": "in", "sc_in_clk": "in", "sc_fifo_in": "in",
     "sc_out": "out", "sc_out_clk": "out", "sc_fifo_out": "out",
@@ -152,7 +153,7 @@ def parse_ports(body, constants, warnings, module):
                 "name": name, "dir": PORT_DIRECTION[kind], "kind": kind,
                 "type": type_text, "width": width_of(type_text, constants),
                 "array": count if array_text else None, "count": count,
-                "clock": kind.endswith("_clk"),
+                "clock": kind.endswith("_clk") or (type_text.strip() == "bool" and bool(CLOCK_NAME_RE.search(name))),
             })
     return ports
 

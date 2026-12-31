@@ -9,6 +9,7 @@ that drops or invents a port fails here.
 import json
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -60,6 +61,38 @@ def run_example(name, expected):
 expected_all = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
 for example, expected in expected_all.items():
     run_example(example, expected)
+
+def model_of(name, source):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / name
+        path.write_text(source, encoding="utf-8")
+        return parse_sources([path])
+
+
+# Signals declared several to a line, and a testbench that returns the design directly
+model = model_of("pair.py", """
+from myhdl import block, always_comb, Signal, intbv
+@block
+def Stage(x, y):
+    @always_comb
+    def comb():
+        y.next = x
+    return comb
+@block
+def Top(d, q):
+    a, b = [Signal(intbv(0)[8:]) for _ in range(2)]
+    c, e = Signal(intbv(0)[4:]), Signal(bool(0))
+    u0 = Stage(d, a)
+    u1 = Stage(a, b)
+    u2 = Stage(b, q)
+    return u0, u1, u2
+def tb():
+    d, q = [Signal(intbv(0)[8:]) for _ in range(2)]
+    return Top(d, q)
+""")
+check("tuple signals have no warnings", model["warnings"], [])
+check("tuple signal widths", {s["name"]: s["width"] for s in model["modules"]["Top"]["signals"]}, {"a": 8, "b": 8, "c": 4, "e": 1})
+check("port widths from a returned design", [p["width"] for p in model["modules"]["Top"]["ports"]], [8, 8])
 
 if failures:
     print("FAIL")

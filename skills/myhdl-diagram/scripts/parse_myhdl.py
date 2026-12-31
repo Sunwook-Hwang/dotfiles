@@ -177,6 +177,20 @@ def parse_signal_expr(node, constants):
     return None
 
 
+def unpack_signals(body):
+    """Split `a, b = [Signal(...) for _ in range(2)]` and `a, b = Signal(...), Signal(...)` into one assignment per name."""
+    for stmt in body:
+        names = stmt.targets[0] if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 else None
+        if isinstance(names, ast.Tuple) and all(isinstance(n, ast.Name) for n in names.elts):
+            value = stmt.value
+            values = value.elts if isinstance(value, (ast.Tuple, ast.List)) else [getattr(value, "elt", None)] * len(names.elts)
+            if len(values) == len(names.elts) and all(call_name(v) in ("Signal", "ResetSignal", "TristateSignal") for v in values):
+                for name, one in zip(names.elts, values):
+                    yield ast.Assign(targets=[name], value=one)
+                continue
+        yield stmt
+
+
 def root_name(node):
     """Extract the base variable name from x, x.next, x[i], x[i].next, x.val."""
     cur = node
@@ -223,7 +237,7 @@ def analyze_block_body(func_def, block_names, constants):
     def record_inst(inst_name, mod_type, call_node):
         instances.append({"name": inst_name, "type": mod_type, "_call": call_node})
 
-    for stmt in func_def.body:
+    for stmt in unpack_signals(func_def.body):
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
             target = stmt.targets[0].id
             val = stmt.value
@@ -379,7 +393,7 @@ def parse_sources(paths):
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name not in raw_blocks:
                 local_sigs = {}
-                for stmt in node.body:
+                for stmt in unpack_signals(node.body):
                     if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
                         sig = parse_signal_expr(stmt.value, constants)
                         if sig is not None:
@@ -387,7 +401,7 @@ def parse_sources(paths):
                         cname = call_name(stmt.value)
                         if cname in block_names:
                             tb_calls.append((cname, stmt.value, local_sigs))
-                    elif isinstance(stmt, ast.Expr):
+                    elif isinstance(stmt, (ast.Expr, ast.Return)):
                         cname = call_name(stmt.value)
                         if cname in block_names:
                             tb_calls.append((cname, stmt.value, local_sigs))

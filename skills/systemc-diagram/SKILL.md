@@ -30,7 +30,7 @@ For the raw model (modules, ports, widths, instances, bindings) use `scripts/par
 ## What it reads
 
 - Modules: `SC_MODULE(Name)`, `struct|class Name : public sc_module`.
-- Ports: `sc_in`, `sc_out`, `sc_inout`, `sc_in_clk`, `sc_out_clk`, `sc_fifo_in`, `sc_fifo_out`, including `a, b;` lists and `p[N]` arrays (one pin, counted as N).
+- Ports: `sc_in`, `sc_out`, `sc_inout`, `sc_in_clk`, `sc_out_clk`, `sc_fifo_in`, `sc_fifo_out`, including `a, b;` lists and `p[N]` arrays (one pin, counted as N). An `sc_in<bool>` named like a clock (`clk`, `*_clk`, `clk_*`) is drawn as a clock.
 - Widths: `sc_uint<N>`, `sc_int`, `sc_biguint`, `sc_bv`, `sc_lv`, `bool`, `int` and similar, with `const int` names resolved.
 - Instances: members, `Type* p` with `new Type(...)`, and `Type name("name");`.
 - Bindings: `inst.port(net);`, `inst->port(net);`, `inst.port.bind(net);`, in the class body, the constructor, or an out-of-line constructor.
@@ -66,7 +66,7 @@ Follow [references/hw-diagram-principles.md](./references/hw-diagram-principles.
 - **Bus slash (`/N`)**: multi-bit buses (`width > 1`) use a heavy line (`2.8px`) with a diagonal slash `/` and bit-width `/N`; 1-bit scalars use a thin line (`1.4px`).
 - **Clock & reset**: clocks use green wires + an interior triangle (`▶`) at the pin; resets (`rst`, `rst_n`, `reset`) use amber wires.
 - **How a pin is connected**: wire = connection drawn directly; boxed net name = connected to every pin with the same tag; dashed wire = plain `assign` alias; trapezoid `N:1` = ternary MUX, rounded `logic` box = other `assign` expression; italic gray = internal net or the port expression itself (`internal` on unwired boundary ports); red hollow circle = truly unbound pin.
-- **Active-low & unconnected**: active-low pins (`*_n`, `*_b`, `n_*`) get a hollow inversion bubble at the pin edge; unconnected pins get a red hollow circle.
+- **Active-low & unconnected**: active-low pins (`*_n`, `n_*`, 1-bit `*_b`) get a hollow inversion bubble at the pin edge; unconnected pins get a red hollow circle.
 - **Wire junctions**: T-junctions only (no 4-way `+` crosses); fan-out > 2 gets a junction dot; crossing wires without a dot do not connect.
 - **Logical pin order & CDC**: pins inside each block sort as clock/reset → control/addr → data → debug/test; multi-clock designs tint blocks by clock domain and flag cross-domain wires as dashed magenta `[CDC]`.
 
