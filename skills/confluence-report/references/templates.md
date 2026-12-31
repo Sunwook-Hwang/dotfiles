@@ -1,6 +1,6 @@
 # Confluence Storage Format XHTML Templates (Plain)
 
-All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) and use tables and plots only where they help (see Optional sections).
+All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standard XHTML only. Avoid decorative macros (`toc`, `info`, `warning`, `status`, `expand`) and use tables and plots only where they help (see Optional sections). `[이름]` is the name the user gave, else `git config user.name`, else `[TBD]`.
 
 ---
 
@@ -8,7 +8,7 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 
 ```xml
 <h1>[YYYY-MM-DD ~ YYYY-MM-DD] 위클리 리포트</h1>
-<p><strong>작성자:</strong> [TBD] / <strong>기간:</strong> YYYY-MM-DD ~ YYYY-MM-DD</p>
+<p><strong>작성자:</strong> [이름] / <strong>기간:</strong> YYYY-MM-DD ~ YYYY-MM-DD</p>
 
 <h2>[워킹 아이템 A]</h2>
 <h3>요약</h3>
@@ -52,13 +52,13 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 
 ```xml
 <h1>[실험명] 실험 보고서</h1>
-<p><strong>작성자:</strong> [TBD] / <strong>일자:</strong> YYYY-MM-DD / <strong>결론:</strong> [채택 / 보류 / 기각]</p>
+<p><strong>작성자:</strong> [이름] / <strong>일자:</strong> YYYY-MM-DD / <strong>결론:</strong> [채택 / 보류 / 기각]</p>
 
 <h2>1. 문제 상황 및 목적</h2>
 <ul>
   <li><strong>문제 상황:</strong> [현재 상태와 수치]</li>
   <li><strong>목적:</strong> [적용한 변경과 확인할 지표]</li>
-  <li><strong>성공 기준:</strong> [정량 기준]</li>
+  <li><strong>성공 기준:</strong> [실험 전에 정해 둔 기준을 자료에 적힌 그대로. 자료에 없으면 [TBD]]</li>
 </ul>
 
 <h2>2. 실험 조건</h2>
@@ -67,23 +67,27 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
   <li><strong>Baseline:</strong> <code>[baseline 설정]</code></li>
   <li><strong>Experiment:</strong> <code>[experiment 설정]</code></li>
   <li><strong>환경:</strong> [하드웨어 / 런타임 버전]</li>
+  <li><strong>용어:</strong> [다른 팀 동료가 모를 약자와 전문 용어만, 한 항목에 하나씩 쉬운 말로 한 줄]</li>
 </ul>
 
 <h2>3. 결과</h2>
 <ul>
-  <li>[핵심 지표]: Baseline 0.00 → Experiment 0.00 (+0.0%, N=[TBD])</li>
+  <li>[핵심 지표], 실측 [n]개 평균: Baseline 0.00 → Experiment 0.00 (+0.0%, N=[TBD])</li>
+  <li>[핵심 지표], 만든 데이터 [n]개 평균: Baseline 0.00 → Experiment 0.00 (+0.0%, N=[TBD]) [만든 데이터가 있을 때만 쓰는 줄]</li>
   <li>[보조 지표]: Baseline 0.00 → Experiment 0.00 (0.0%)</li>
+  <li>[비율로 나오는 지표]: Baseline 00.0% → Experiment 00.0% (+0.0%p)</li>
 </ul>
 
 <h2>4. 분석</h2>
 <ul>
   <li>[수치 변화 원인 및 관찰 내용]</li>
   <li>[특이사항 또는 한계점]</li>
+  <li><strong>지난 보고서와 비교:</strong> [같은 항목의 지난 값과 이번 값, 다르면 그 이유. 지난 보고서가 없으면 없음]</li>
 </ul>
 
 <h2>5. 결론 및 후속 조치</h2>
 <ul>
-  <li><strong>결론:</strong> [판정 및 근거 한 줄]</li>
+  <li><strong>결론:</strong> [판정과 근거 한 줄. 근거는 실측 결과]</li>
   <li><strong>후속 조치:</strong> [다음 실험 또는 적용 계획]</li>
 </ul>
 ```
@@ -94,7 +98,7 @@ All templates are **body fragments** (no `<html>`/`<body>` wrapper) using standa
 
 ```xml
 <h1>[작업명] 결과 보고서</h1>
-<p><strong>작성자:</strong> [TBD] / <strong>일자:</strong> YYYY-MM-DD / <strong>관련 티켓:</strong> <code>[TBD]</code></p>
+<p><strong>작성자:</strong> [이름] / <strong>일자:</strong> YYYY-MM-DD / <strong>관련 티켓:</strong> <code>[TBD]</code></p>
 
 <h2>1. 개요</h2>
 <p>[무엇을 왜 변경했고 결과가 어떤지 2~3줄로 정리]</p>
@@ -123,7 +127,7 @@ Each `계산 방법` subsection has four parts in this order: the question as it
 
 ```xml
 <h1>[도구명] 설계 보고서</h1>
-<p><strong>작성자:</strong> [TBD] / <strong>일자:</strong> YYYY-MM-DD / <strong>대상:</strong> <code>[모듈]</code></p>
+<p><strong>작성자:</strong> [이름] / <strong>일자:</strong> YYYY-MM-DD / <strong>대상:</strong> <code>[모듈]</code></p>
 
 <h2>1. 요약</h2>
 <ul>
@@ -160,6 +164,12 @@ Each `계산 방법` subsection has four parts in this order: the question as it
   <li>[이 식을 읽는 데 필요한 사실 하나]</li>
 </ul>
 
+<h3>3.[마지막] 최종 결과는 얼마인가?</h3>
+<table>
+  <thead><tr><th>[예시 입력]의 최종 결과</th><th>값</th></tr></thead>
+  <tbody><tr><td>[합계 (어떻게 합쳤는지)]</td><td>[값과 단위]</td></tr><tr><td>[도구가 내는 나머지 결과마다 한 줄]</td><td>[값과 단위]</td></tr></tbody>
+</table>
+
 <h2>4. 결과를 읽을 때 주의할 점</h2>
 <ul>
   <li><strong>[가정 또는 한계]:</strong> [결과가 어느 쪽으로 달라지는지]</li>
@@ -180,6 +190,7 @@ Each `계산 방법` subsection has four parts in this order: the question as it
 <p>[특수 분기, 전체 해, 증명]</p>
 
 <h2>부록 C. 참고 문헌과 코드 위치</h2>
+<p>줄 번호는 커밋 <code>[git rev-parse --short HEAD]</code> 기준입니다.</p>
 <table>
   <thead><tr><th>단계</th><th>참고 문헌</th><th>가져온 것</th><th>코드</th></tr></thead>
   <tbody><tr><td>[R1]</td><td>[링크]</td><td>[식 / 규칙 / 상수]</td><td><code>[파일::함수]</code> [줄번호]</td></tr></tbody>
@@ -209,7 +220,7 @@ Reports use bullets by default. Add a table when several numbers need side-by-si
 
 ## Plot (matplotlib; recommended whenever a section reports measured numbers)
 
-Academic paper-figure style; keep the script next to the PNG so later edits re-run it. For Korean labels set a Korean font instead of serif (e.g. `"font.family": "AppleGothic"` on macOS).
+Academic paper-figure style; keep the script next to the PNG so later edits re-run it. For Korean labels replace `"serif"` with a Korean font followed by `DejaVu Sans`, such as `["Apple SD Gothic Neo", "DejaVu Sans"]` on macOS (`Malgun Gothic` on Windows, `NanumGothic` on Linux). The second font supplies `µ` and `−`, which the Korean fonts lack.
 
 ```python
 import matplotlib.pyplot as plt
@@ -225,7 +236,7 @@ base, base_sd = [120, 240, 420], [8, 15, 22]
 exp, exp_sd = [90, 150, 140], [6, 10, 9]
 x = range(len(sizes))
 
-fig, ax = plt.subplots(figsize=(4.5, 3))
+fig, ax = plt.subplots(figsize=(4.5, 3))  # at most 7.2 wide: the page shows it 720 px wide, and wider makes the text too small
 ax.bar([i - 0.2 for i in x], base, 0.4, yerr=base_sd, capsize=3,
        color="0.35", edgecolor="black", label="Baseline")
 ax.bar([i + 0.2 for i in x], exp, 0.4, yerr=exp_sd, capsize=3,
@@ -233,7 +244,7 @@ ax.bar([i + 0.2 for i in x], exp, 0.4, yerr=exp_sd, capsize=3,
 ax.set_xticks(list(x), sizes)
 ax.set_xlabel("Input size")
 ax.set_ylabel("P95 latency (ms)")
-ax.legend(frameon=False)
+ax.legend(frameon=False, ncol=2, loc="lower center", bbox_to_anchor=(0.5, 1))  # above the axes, clear of the data
 fig.tight_layout()
 fig.savefig("latency-comparison.png", dpi=200)
 ```

@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import hashlib
 import html
 import mimetypes
 import os
@@ -117,7 +118,7 @@ def convert_fragment(xhtml_path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Preview a Confluence .xhtml file in the browser.")
     parser.add_argument("file", help="Path to the .xhtml report file")
-    parser.add_argument("--out", help="Write preview HTML to this path instead of a temp file")
+    parser.add_argument("--out", help="Write preview HTML to this path instead of the report's own temp file")
     parser.add_argument("--no-open", action="store_true", help="Generate HTML without opening browser")
     args = parser.parse_args()
 
@@ -137,11 +138,15 @@ def main() -> int:
         out_path = Path(args.out)
         out_path.write_text(doc, encoding="utf-8")
     else:
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", prefix="confluence-preview-", suffix=".html", delete=False
-        ) as tmp:
-            tmp.write(doc)
-        out_path = Path(tmp.name)
+        # One path per report, so a second run updates the tab that is already open.
+        digest = hashlib.sha256(str(xhtml_path.resolve()).encode()).hexdigest()[:8]
+        out_path = Path(tempfile.gettempdir()) / f"confluence-preview-{xhtml_path.stem}-{digest}.html"
+
+        def open_private(name: str, flags: int) -> int:
+            return os.open(name, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
+
+        with open(out_path, "w", encoding="utf-8", opener=open_private) as out:
+            out.write(doc)
     print(f"OK: {out_path}")
 
     if not args.no_open:
